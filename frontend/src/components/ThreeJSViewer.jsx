@@ -560,13 +560,6 @@ const ThreeJSViewer = () => {
             if (event.button !== 0) return;
 
             const isInside = getCanvasMouse(event, mouse);
-
-            // If user is currently dragging a face, drop it
-            if (faceController.isDragging()) {
-                faceController.dropDraggable(mouse);
-                return;
-            }
-
             if (!isInside) return;
 
             // Ensure raycaster is updated with current camera and mouse NDC
@@ -578,8 +571,8 @@ const ThreeJSViewer = () => {
                 return;
             }
 
-            // Check if user clicked a stretchable solid face
-            const handled = faceController.handleClick(mouse);
+            // Check if user clicked a stretchable solid face with press-and-drag
+            const handled = faceController.handlePointerDown(mouse);
             if (handled) {
                 clearHighlight();
                 return;
@@ -596,7 +589,15 @@ const ThreeJSViewer = () => {
                 return;
             }
 
-            faceController.handleMouseMove(mouse);
+            faceController.handlePointerMove(mouse);
+        }
+
+        function onPointerUp(event) {
+            if (event.button !== 0) return;
+            if (faceController.isDragging()) {
+                getCanvasMouse(event, mouse);
+                faceController.handlePointerUp(mouse);
+            }
         }
 
         function onPointerOut(event) {
@@ -607,6 +608,7 @@ const ThreeJSViewer = () => {
 
         window.addEventListener('pointerdown', onPointerDown);
         window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
         window.addEventListener('mouseout', onPointerOut);
 
         function markGeometry() {
@@ -686,6 +688,7 @@ const ThreeJSViewer = () => {
             window.removeEventListener('resize', handleResize);
             window.removeEventListener('pointerdown', onPointerDown);
             window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', onPointerUp);
             window.removeEventListener('mouseout', onPointerOut);
             faceController.dispose();
             gui.destroy();

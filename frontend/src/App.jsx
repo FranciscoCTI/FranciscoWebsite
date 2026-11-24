@@ -8,6 +8,7 @@ import { Route, Routes } from "react-router-dom";
 import TechnologiesPage from "./pages/TechnologiesPage";
 import { Footer } from "./components/Footer";
 import ContactPage from "./pages/ContactPage";
+import PrototypePage from "./pages/PrototypePage";
 import { ClerkProvider, SignedIn, SignedOut, RedirectToSignIn, UserButton } from "@clerk/clerk-react";
 import "./App.css";
 
@@ -26,6 +27,7 @@ function App() {
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/technologies" element={<TechnologiesPage />} />
               <Route path="/Contact" element={<ContactPage />} />
+              <Route path="/prototype" element={<PrototypePage />} />
             </Routes>
           </Box>
           <Footer></Footer>

@@ -38,9 +38,9 @@ export function createGripHelper(scene) {
     group.visible = false;
 
     // Ensure grip helper never intercepts raycasting clicks
-    group.raycast = () => {};
+    group.raycast = () => { };
     group.traverse((child) => {
-        child.raycast = () => {};
+        child.raycast = () => { };
     });
 
     scene.add(group);
@@ -156,7 +156,7 @@ export function createStretchableCylinder(
 // ----------------------------------------------------
 // Controller for Solid Face Grabbing & Stretching
 // ----------------------------------------------------
-export function createFaceStretchController({ scene, camera, renderer, controls }) {
+export function createFaceStretchController({ scene, camera, renderer, controls, onGeometryChange }) {
     const selectionColor = 0x2563eb;
     const gripHelper = createGripHelper(scene);
 
@@ -251,10 +251,16 @@ export function createFaceStretchController({ scene, camera, renderer, controls 
 
         // Keep the Revit shape handle pinned to the moving face
         updateGripPosition();
+
+        if (onGeometryChange) {
+            onGeometryChange(draggable);
+        }
     }
 
     function dropDraggable(mouseVec = null) {
         if (!draggable) return;
+
+        const droppedMesh = draggable;
 
         // Revert face color back to original
         if (Array.isArray(draggable.material) && selectedMaterialIndex !== null) {
@@ -294,15 +300,76 @@ export function createFaceStretchController({ scene, camera, renderer, controls 
 
         gripHelper.visible = false;
         setCursor('default');
+
+        if (onGeometryChange && droppedMesh) {
+            onGeometryChange(droppedMesh);
+        }
     }
 
-    function handleClick(mouseVec) {
-        // If we are currently stretching a face, dropping it consumes the click
-        if (draggable !== null) {
-            dropDraggable(mouseVec);
-            return true;
+    function startDragging(hit, mouseVec) {
+        draggable = hit.object;
+        ensureMultiMaterial(draggable);
+
+        selectedMaterialIndex =
+            hit.face.materialIndex !== undefined ? hit.face.materialIndex : null;
+
+        if (selectedMaterialIndex !== null && Array.isArray(draggable.material)) {
+            selectedElementColor = draggable.material[selectedMaterialIndex].color.getHex();
+            draggable.material[selectedMaterialIndex].color.set(selectionColor);
+        } else if (draggable.material && draggable.material.color) {
+            selectedElementColor = draggable.material.color.getHex();
+            draggable.material.color.set(selectionColor);
         }
 
+        const info = getFaceInfo(draggable, hit.face);
+        selectedFaceLocalNormal = info.localNormal.clone();
+        selectedFaceNormal = info.worldNormal.clone();
+        selectedAxis = info.axis;
+
+        gripHelper.position.copy(info.worldCenter);
+        gripHelper.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            info.worldNormal
+        );
+        gripHelper.visible = true;
+        setCursor(getCursorForAxis(selectedAxis));
+
+        draggable.geometry.computeBoundingBox();
+        const box = draggable.geometry.boundingBox;
+
+        selectedFaceInitialCoord =
+            selectedFaceLocalNormal[selectedAxis] > 0
+                ? box.max[selectedAxis]
+                : box.min[selectedAxis];
+        selectedFaceOppositeCoord =
+            selectedFaceLocalNormal[selectedAxis] > 0
+                ? box.min[selectedAxis]
+                : box.max[selectedAxis];
+
+        initialPositions = draggable.geometry.attributes.position.array.slice();
+
+        if (selectedAxis === 'y') {
+            const cameraDir = new THREE.Vector3();
+            camera.getWorldDirection(cameraDir);
+            cameraDir.y = 0;
+            cameraDir.normalize();
+            dragPlane.setFromNormalAndCoplanarPoint(cameraDir, hit.point);
+        } else {
+            dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), hit.point);
+        }
+
+        initialHitPoint = new THREE.Vector3();
+        raycaster.setFromCamera(mouseVec, camera);
+        if (!raycaster.ray.intersectPlane(dragPlane, initialHitPoint)) {
+            initialHitPoint.copy(hit.point);
+        }
+
+        // Disable orbit controls while actively resizing a face
+        if (controls) controls.enabled = false;
+        return true;
+    }
+
+    function handlePointerDown(mouseVec) {
         raycaster.setFromCamera(mouseVec, camera);
         const found = raycaster.intersectObjects(scene.children, true);
         const hit = found.find(
@@ -310,72 +377,13 @@ export function createFaceStretchController({ scene, camera, renderer, controls 
         );
 
         if (hit) {
-            draggable = hit.object;
-            ensureMultiMaterial(draggable);
-
-            selectedMaterialIndex =
-                hit.face.materialIndex !== undefined ? hit.face.materialIndex : null;
-
-            if (selectedMaterialIndex !== null && Array.isArray(draggable.material)) {
-                selectedElementColor = draggable.material[selectedMaterialIndex].color.getHex();
-                draggable.material[selectedMaterialIndex].color.set(selectionColor);
-            } else if (draggable.material && draggable.material.color) {
-                selectedElementColor = draggable.material.color.getHex();
-                draggable.material.color.set(selectionColor);
-            }
-
-            const info = getFaceInfo(draggable, hit.face);
-            selectedFaceLocalNormal = info.localNormal.clone();
-            selectedFaceNormal = info.worldNormal.clone();
-            selectedAxis = info.axis;
-
-            gripHelper.position.copy(info.worldCenter);
-            gripHelper.quaternion.setFromUnitVectors(
-                new THREE.Vector3(0, 1, 0),
-                info.worldNormal
-            );
-            gripHelper.visible = true;
-            setCursor(getCursorForAxis(selectedAxis));
-
-            draggable.geometry.computeBoundingBox();
-            const box = draggable.geometry.boundingBox;
-
-            selectedFaceInitialCoord =
-                selectedFaceLocalNormal[selectedAxis] > 0
-                    ? box.max[selectedAxis]
-                    : box.min[selectedAxis];
-            selectedFaceOppositeCoord =
-                selectedFaceLocalNormal[selectedAxis] > 0
-                    ? box.min[selectedAxis]
-                    : box.max[selectedAxis];
-
-            initialPositions = draggable.geometry.attributes.position.array.slice();
-
-            if (selectedAxis === 'y') {
-                const cameraDir = new THREE.Vector3();
-                camera.getWorldDirection(cameraDir);
-                cameraDir.y = 0;
-                cameraDir.normalize();
-                dragPlane.setFromNormalAndCoplanarPoint(cameraDir, hit.point);
-            } else {
-                dragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), hit.point);
-            }
-
-            initialHitPoint = new THREE.Vector3();
-            raycaster.setFromCamera(mouseVec, camera);
-            if (!raycaster.ray.intersectPlane(dragPlane, initialHitPoint)) {
-                initialHitPoint.copy(hit.point);
-            }
-
-            // Disable orbit controls while actively resizing a face
-            if (controls) controls.enabled = false;
-            return true;
+            return startDragging(hit, mouseVec);
         }
 
         return false;
     }
 
-    function handleMouseMove(mouseVec) {
+    function handlePointerMove(mouseVec) {
         if (draggable !== null) {
             setCursor(getCursorForAxis(selectedAxis));
             resizeFace1(mouseVec);
@@ -401,6 +409,24 @@ export function createFaceStretchController({ scene, camera, renderer, controls 
         }
     }
 
+    function handlePointerUp(mouseVec = null) {
+        if (draggable !== null) {
+            dropDraggable(mouseVec);
+            return true;
+        }
+        return false;
+    }
+
+    function handleClick(mouseVec) {
+        // If we are currently stretching a face, dropping it consumes the click
+        if (draggable !== null) {
+            dropDraggable(mouseVec);
+            return true;
+        }
+
+        return handlePointerDown(mouseVec);
+    }
+
     function handleMouseOut() {
         if (!draggable) {
             gripHelper.visible = false;
@@ -418,6 +444,19 @@ export function createFaceStretchController({ scene, camera, renderer, controls 
             gripHelper.parent.remove(gripHelper);
         }
     }
+
+    return {
+        gripHelper,
+        handleClick,
+        handlePointerDown,
+        handlePointerMove,
+        handlePointerUp,
+        handleMouseMove: handlePointerMove,
+        handleMouseOut,
+        isDragging,
+        dropDraggable,
+        dispose
+    };
 
     return {
         gripHelper,
