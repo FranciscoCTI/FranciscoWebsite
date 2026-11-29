@@ -165,6 +165,7 @@ export function createFaceStretchController({ scene, camera, renderer, controls,
 
     let draggable = null;
     let selectedElementColor = null;
+    let selectedElementEmissive = null;
     let selectedMaterialIndex = null;
     let selectedFaceNormal = null;
     let selectedFaceLocalNormal = null;
@@ -264,12 +265,20 @@ export function createFaceStretchController({ scene, camera, renderer, controls,
 
         // Revert face color back to original
         if (Array.isArray(draggable.material) && selectedMaterialIndex !== null) {
-            draggable.material[selectedMaterialIndex].color.set(selectedElementColor);
+            const mat = draggable.material[selectedMaterialIndex];
+            mat.color.set(selectedElementColor);
+            if (mat.emissive && selectedElementEmissive !== null) {
+                mat.emissive.set(selectedElementEmissive);
+            }
         } else if (draggable.material && selectedElementColor !== null) {
             draggable.material.color.set(selectedElementColor);
+            if (draggable.material.emissive && selectedElementEmissive !== null) {
+                draggable.material.emissive.set(selectedElementEmissive);
+            }
         }
 
         selectedElementColor = null;
+        selectedElementEmissive = null;
         selectedMaterialIndex = null;
         draggable = null;
         selectedFaceNormal = null;
@@ -314,11 +323,20 @@ export function createFaceStretchController({ scene, camera, renderer, controls,
             hit.face.materialIndex !== undefined ? hit.face.materialIndex : null;
 
         if (selectedMaterialIndex !== null && Array.isArray(draggable.material)) {
-            selectedElementColor = draggable.material[selectedMaterialIndex].color.getHex();
-            draggable.material[selectedMaterialIndex].color.set(selectionColor);
+            const mat = draggable.material[selectedMaterialIndex];
+            selectedElementColor = mat.color.getHex();
+            mat.color.set(selectionColor);
+            if (mat.emissive) {
+                selectedElementEmissive = mat.emissive.getHex();
+                mat.emissive.set(0x1d4ed8);
+            }
         } else if (draggable.material && draggable.material.color) {
             selectedElementColor = draggable.material.color.getHex();
             draggable.material.color.set(selectionColor);
+            if (draggable.material.emissive) {
+                selectedElementEmissive = draggable.material.emissive.getHex();
+                draggable.material.emissive.set(0x1d4ed8);
+            }
         }
 
         const info = getFaceInfo(draggable, hit.face);
