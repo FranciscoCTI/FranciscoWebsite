@@ -1,0 +1,758 @@
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
+import { Box } from '@chakra-ui/react';
+import { createFaceStretchController } from './faceStretching';
+import { createFaceMaterial, applyMaterialProfile, updateGeometryWorldUVs, getMaterialProfile } from './cubeMaterials';
+import { createRulerSystem } from './rulerHelper';
+
+const INIT_SIZE = 4; // default initial dimensions (4m x 4m x 4m)
+const UNSELECTED_EDGE_COLOR = 0xfacc15; // 80s CAD yellow
+const SELECTED_HIGHLIGHT_COLOR = 0x00ff66; // Bright neon green (distinct from face-grab blue)
+
+function createSelectionHighlight(scene) {
+    const group = new THREE.Group();
+    group.name = 'VOLUME_SELECTION_HIGHLIGHT';
+    group.visible = false;
+
+    // 1. Translucent neon glow shell wrapping all 6 faces
+    const shellGeom = new THREE.BoxGeometry(1, 1, 1);
+    const shellMat = new THREE.MeshBasicMaterial({
+        color: SELECTED_HIGHLIGHT_COLOR,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false
+    });
+    const shellMesh = new THREE.Mesh(shellGeom, shellMat);
+    shellMesh.renderOrder = 5;
+    group.add(shellMesh);
+
+    // 2. Floating outer wireframe bounding cage
+    const cageSourceGeom = new THREE.BoxGeometry(1, 1, 1);
+    const cageEdgesGeom = new THREE.EdgesGeometry(cageSourceGeom);
+    cageSourceGeom.dispose();
+    const cageMat = new THREE.LineBasicMaterial({
+        color: SELECTED_HIGHLIGHT_COLOR
+    });
+    const outerCage = new THREE.LineSegments(cageEdgesGeom, cageMat);
+    outerCage.renderOrder = 10;
+    group.add(outerCage);
+
+    // 3. Crisp white 3D corner brackets around the outer cage (24 segments = 48 vertices)
+    const bracketPositions = new Float32Array(24 * 2 * 3);
+    const bracketGeom = new THREE.BufferGeometry();
+    bracketGeom.setAttribute('position', new THREE.BufferAttribute(bracketPositions, 3));
+    const bracketMat = new THREE.LineBasicMaterial({
+        color: 0xffffff
+    });
+    const cornerBrackets = new THREE.LineSegments(bracketGeom, bracketMat);
+    cornerBrackets.renderOrder = 11;
+    group.add(cornerBrackets);
+
+    // Ensure highlight geometry never blocks pointer picking or face grabbing
+    group.raycast = () => {};
+    group.traverse((child) => {
+        child.raycast = () => {};
+    });
+
+    scene.add(group);
+
+    function update(mesh) {
+        if (!mesh || !mesh.geometry) {
+            group.visible = false;
+            return;
+        }
+
+        mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox;
+        const minX = mesh.position.x + box.min.x * mesh.scale.x;
+        const maxX = mesh.position.x + box.max.x * mesh.scale.x;
+        const minY = mesh.position.y + box.min.y * mesh.scale.y;
+        const maxY = mesh.position.y + box.max.y * mesh.scale.y;
+        const minZ = mesh.position.z + box.min.z * mesh.scale.z;
+        const maxZ = mesh.position.z + box.max.z * mesh.scale.z;
+
+        const cx = (minX + maxX) / 2;
+        const cy = (minY + maxY) / 2;
+        const cz = (minZ + maxZ) / 2;
+        const w = maxX - minX;
+        const h = maxY - minY;
+        const d = maxZ - minZ;
+
+        // Glow shell hugs faces slightly outside to prevent z-fighting
+        shellMesh.position.set(cx, cy, cz);
+        shellMesh.scale.set(w + 0.04, h + 0.04, d + 0.04);
+
+        // Outer cage floats 0.18m outside the cube on every face
+        const pad = 0.18;
+        outerCage.position.set(cx, cy, cz);
+        outerCage.scale.set(w + pad * 2, h + pad * 2, d + pad * 2);
+
+        // Corner brackets sit at 0.28m clearance with fixed-proportion arms
+        const bPad = 0.28;
+        const arm = Math.min(0.85, Math.min(w, h, d) * 0.35);
+        const xs = [minX - bPad, maxX + bPad];
+        const ys = [minY - bPad, maxY + bPad];
+        const zs = [minZ - bPad, maxZ + bPad];
+
+        let idx = 0;
+        for (let xi = 0; xi < 2; xi++) {
+            const x = xs[xi];
+            const dx = xi === 0 ? arm : -arm;
+            for (let yi = 0; yi < 2; yi++) {
+                const y = ys[yi];
+                const dy = yi === 0 ? arm : -arm;
+                for (let zi = 0; zi < 2; zi++) {
+                    const z = zs[zi];
+                    const dz = zi === 0 ? arm : -arm;
+
+                    bracketPositions[idx++] = x; bracketPositions[idx++] = y; bracketPositions[idx++] = z;
+                    bracketPositions[idx++] = x + dx; bracketPositions[idx++] = y; bracketPositions[idx++] = z;
+
+                    bracketPositions[idx++] = x; bracketPositions[idx++] = y; bracketPositions[idx++] = z;
+                    bracketPositions[idx++] = x; bracketPositions[idx++] = y + dy; bracketPositions[idx++] = z;
+
+                    bracketPositions[idx++] = x; bracketPositions[idx++] = y; bracketPositions[idx++] = z;
+                    bracketPositions[idx++] = x; bracketPositions[idx++] = y; bracketPositions[idx++] = z + dz;
+                }
+            }
+        }
+        bracketGeom.attributes.position.needsUpdate = true;
+        bracketGeom.computeBoundingSphere();
+
+        group.visible = true;
+    }
+
+    function hide() {
+        group.visible = false;
+    }
+
+    function dispose() {
+        if (group.parent) group.parent.remove(group);
+        shellGeom.dispose();
+        shellMat.dispose();
+        cageEdgesGeom.dispose();
+        cageMat.dispose();
+        bracketGeom.dispose();
+        bracketMat.dispose();
+    }
+
+    return { update, hide, dispose };
+}
+
+const SimpleCubeViewer = ({
+    volumes = [],
+    selectedId = null,
+    activeLevelElevation = 0,
+    moveMode = false,
+    onSelectVolume,
+    onStatsUpdate
+}) => {
+    const containerRef = useRef(null);
+
+    // Persistent Three.js scene references
+    const sceneRef = useRef(null);
+    const cameraRef = useRef(null);
+    const rendererRef = useRef(null);
+    const controlsRef = useRef(null);
+    const faceControllerRef = useRef(null);
+    const rulerSystemRef = useRef(null);
+    const selectionHighlightRef = useRef(null);
+    const levelGridRef = useRef(null);
+    const animFrameRef = useRef(null);
+
+    // Map of live mesh objects keyed by volume id: { [id]: { mesh, materials, wireframe, edgesMat } }
+    const meshMapRef = useRef({});
+
+    // Keep props mirrored in refs for event callbacks
+    const volumesRef = useRef(volumes);
+    volumesRef.current = volumes;
+    const selectedIdRef = useRef(selectedId);
+    selectedIdRef.current = selectedId;
+    const moveModeRef = useRef(moveMode);
+    moveModeRef.current = moveMode;
+    const onSelectRef = useRef(onSelectVolume);
+    onSelectRef.current = onSelectVolume;
+    const onStatsRef = useRef(onStatsUpdate);
+    onStatsRef.current = onStatsUpdate;
+
+    // Move X/Z axis + numbers to the active level's base, and show subtle elevated grid when > 0
+    useEffect(() => {
+        rulerSystemRef.current?.setAxisElevation(activeLevelElevation);
+
+        const levelGrid = levelGridRef.current;
+        if (!levelGrid) return;
+        if (activeLevelElevation > 0) {
+            levelGrid.position.y = activeLevelElevation + 0.005;
+            levelGrid.visible = true;
+        } else {
+            levelGrid.visible = false;
+        }
+    }, [activeLevelElevation]);
+
+    // Clear face grip gizmo and reset cursor when toggling move mode
+    useEffect(() => {
+        if (moveMode) {
+            faceControllerRef.current?.dropDraggable?.();
+            faceControllerRef.current?.handleMouseOut?.();
+        }
+        if (rendererRef.current?.domElement) {
+            rendererRef.current.domElement.style.cursor = 'default';
+        }
+    }, [moveMode]);
+
+    // ----------------------------------------------------------------
+    // EFFECT 1: Scene Bootstrap (Mount / Unmount)
+    // ----------------------------------------------------------------
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return;
+
+        const cw = container.clientWidth || window.innerWidth;
+        const ch = container.clientHeight || window.innerHeight;
+
+        // 1. Scene
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x000000);
+        sceneRef.current = scene;
+
+        // 2. Camera
+        const camera = new THREE.PerspectiveCamera(45, cw / ch, 0.1, 1000);
+        camera.position.set(16, 12, 22);
+        camera.lookAt(0, 2, 0);
+        cameraRef.current = camera;
+
+        // 3. Renderer
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(cw, ch);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+        rendererRef.current = renderer;
+
+        // 4. Controls
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.target.set(0, 2, 0);
+        controlsRef.current = controls;
+
+        // 5. 80s Vector Grid (dark green base; yellow X/Z axes come from rulerSystem at active level)
+        const grid = new THREE.GridHelper(100, 100, 0x1a472a, 0x1a472a);
+        grid.position.y = 0;
+        scene.add(grid);
+
+        const levelGrid = new THREE.GridHelper(60, 60, 0x14532d, 0x14532d);
+        levelGrid.material.transparent = true;
+        levelGrid.material.opacity = 0.35;
+        levelGrid.raycast = () => {};
+        levelGrid.visible = activeLevelElevation > 0;
+        levelGrid.position.y = activeLevelElevation + 0.005;
+        scene.add(levelGrid);
+        levelGridRef.current = levelGrid;
+
+        // 6. Lights
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+        dirLight.position.set(20, 30, 25);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        const fillLight = new THREE.DirectionalLight(0xffff55, 0.6);
+        fillLight.position.set(-20, 15, -20);
+        scene.add(fillLight);
+
+        // 7. Height & Z-Axis Ruler System & Volume Selection Highlight
+        const rulerSystem = createRulerSystem(scene);
+        rulerSystem.setAxisElevation(activeLevelElevation);
+        rulerSystemRef.current = rulerSystem;
+
+        const selectionHighlight = createSelectionHighlight(scene);
+        selectionHighlightRef.current = selectionHighlight;
+
+        // 8. Face-Stretch Controller (1m snap step, 1m minimum size, obstacle collision enabled)
+        const faceController = createFaceStretchController({
+            scene,
+            camera,
+            renderer,
+            controls,
+            snapStep: 1,
+            minSize: 1,
+            getObstacles: (activeMesh) =>
+                Object.values(meshMapRef.current)
+                    .map((entry) => entry.mesh)
+                    .filter((m) => m !== activeMesh),
+            onGeometryChange: (mesh) => {
+                const id = mesh.userData.volumeId;
+                mesh.geometry.computeBoundingBox();
+                const box = mesh.geometry.boundingBox;
+                const mw = (box.max.x - box.min.x) * mesh.scale.x;
+                const mh = (box.max.y - box.min.y) * mesh.scale.y;
+                const md = (box.max.z - box.min.z) * mesh.scale.z;
+                const maxX = mesh.position.x + box.max.x * mesh.scale.x;
+                const maxY = mesh.position.y + box.max.y * mesh.scale.y;
+
+                // Sync wireframe edges
+                const entry = meshMapRef.current[id];
+                if (entry) {
+                    entry.wireframe.geometry.dispose();
+                    entry.wireframe.geometry = new THREE.EdgesGeometry(mesh.geometry);
+                }
+
+                // Ruler and selection highlight track the selected volume
+                if (id === selectedIdRef.current) {
+                    rulerSystemRef.current?.update(mesh);
+                    selectionHighlightRef.current?.update(mesh);
+                }
+                rulerSystemRef.current?.updateExtent(
+                    Object.values(meshMapRef.current).map((e) => e.mesh)
+                );
+
+                // Keep UVs world-scale so material elements never distort
+                const vol = volumesRef.current.find((v) => v.id === id);
+                if (vol) {
+                    const profile = getMaterialProfile(vol.materialType);
+                    updateGeometryWorldUVs(mesh.geometry, mesh.scale, profile.unitSize);
+                }
+
+                if (onStatsRef.current) {
+                    onStatsRef.current({
+                        id,
+                        width: mw,
+                        height: mh,
+                        depth: md,
+                        maxX,
+                        maxY,
+                        volume: mw * mh * md,
+                        baseArea: mw * md
+                    });
+                }
+            }
+        });
+        faceControllerRef.current = faceController;
+
+        // 9. Pointer Event Handlers
+        const canvas = renderer.domElement;
+        const mouse = new THREE.Vector2();
+        const raycaster = new THREE.Raycaster();
+        const movePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        let emptyClickStart = null;
+        let moveDrag = null;
+
+        const getWorldBoxAt = (mesh, posX, posZ) => {
+            mesh.geometry.computeBoundingBox();
+            const b = mesh.geometry.boundingBox;
+            return {
+                minX: posX + b.min.x * mesh.scale.x,
+                maxX: posX + b.max.x * mesh.scale.x,
+                minY: mesh.position.y + b.min.y * mesh.scale.y,
+                maxY: mesh.position.y + b.max.y * mesh.scale.y,
+                minZ: posZ + b.min.z * mesh.scale.z,
+                maxZ: posZ + b.max.z * mesh.scale.z
+            };
+        };
+
+        const aabbOverlaps = (a, b, eps = 1e-4) =>
+            a.minX < b.maxX - eps && a.maxX > b.minX + eps &&
+            a.minY < b.maxY - eps && a.maxY > b.minY + eps &&
+            a.minZ < b.maxZ - eps && a.maxZ > b.minZ + eps;
+
+        const getCanvasMouse = (event, target) => {
+            const rect = canvas.getBoundingClientRect();
+            target.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            target.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            return (
+                event.clientX >= rect.left &&
+                event.clientX <= rect.right &&
+                event.clientY >= rect.top &&
+                event.clientY <= rect.bottom
+            );
+        };
+
+        const onPointerDown = (event) => {
+            if (event.button !== 0) return;
+            const isInside = getCanvasMouse(event, mouse);
+            if (!isInside) {
+                emptyClickStart = null;
+                return;
+            }
+
+            // Volume Selection: Raycast against volume meshes
+            raycaster.setFromCamera(mouse, camera);
+            const meshList = Object.values(meshMapRef.current).map((entry) => entry.mesh);
+            const hits = raycaster.intersectObjects(meshList, true);
+            const volumeHit = hits.find(
+                (h) => h.object.userData && h.object.userData.volumeId
+            );
+
+            if (volumeHit) {
+                emptyClickStart = null;
+                const clickedId = volumeHit.object.userData.volumeId;
+                const clickedLevelId = volumeHit.object.userData.levelId;
+                if (clickedId !== selectedIdRef.current) {
+                    onSelectRef.current?.(clickedId, clickedLevelId);
+                }
+
+                // In Move Mode, grabbing a volume initiates lateral X/Z displacement
+                if (moveModeRef.current) {
+                    const hitMesh = meshMapRef.current[clickedId]?.mesh;
+                    if (hitMesh) {
+                        movePlane.setFromNormalAndCoplanarPoint(
+                            new THREE.Vector3(0, 1, 0),
+                            volumeHit.point
+                        );
+                        moveDrag = {
+                            id: clickedId,
+                            mesh: hitMesh,
+                            startPosX: hitMesh.position.x,
+                            startPosZ: hitMesh.position.z,
+                            startHitPoint: volumeHit.point.clone()
+                        };
+                        controls.enabled = false;
+                        canvas.style.cursor = 'grabbing';
+                    }
+                    return;
+                }
+            } else {
+                // Track empty-space press so a clean click (without camera orbit drag) unselects all
+                emptyClickStart = { x: event.clientX, y: event.clientY };
+            }
+
+            if (!moveModeRef.current) {
+                // Face stretching interaction
+                faceController.handlePointerDown(mouse);
+            }
+        };
+
+        const onPointerMove = (event) => {
+            const isInside = getCanvasMouse(event, mouse);
+
+            if (moveModeRef.current) {
+                if (moveDrag) {
+                    raycaster.setFromCamera(mouse, camera);
+                    const planeHit = new THREE.Vector3();
+                    if (raycaster.ray.intersectPlane(movePlane, planeHit)) {
+                        const targetX = moveDrag.startPosX + Math.round(planeHit.x - moveDrag.startHitPoint.x);
+                        const targetZ = moveDrag.startPosZ + Math.round(planeHit.z - moveDrag.startHitPoint.z);
+
+                        const obstacles = Object.values(meshMapRef.current)
+                            .map((e) => e.mesh)
+                            .filter((m) => m !== moveDrag.mesh)
+                            .map((m) => getWorldBoxAt(m, m.position.x, m.position.z));
+
+                        let curX = moveDrag.mesh.position.x;
+                        let curZ = moveDrag.mesh.position.z;
+
+                        // Step 1m at a time on X and Z independently for collision-safe sliding
+                        const stepX = targetX > curX ? 1 : -1;
+                        while (Math.abs(targetX - curX) >= 0.5) {
+                            const nextX = curX + stepX;
+                            const testBox = getWorldBoxAt(moveDrag.mesh, nextX, curZ);
+                            if (obstacles.some((obs) => aabbOverlaps(testBox, obs))) break;
+                            curX = nextX;
+                        }
+
+                        const stepZ = targetZ > curZ ? 1 : -1;
+                        while (Math.abs(targetZ - curZ) >= 0.5) {
+                            const nextZ = curZ + stepZ;
+                            const testBox = getWorldBoxAt(moveDrag.mesh, curX, nextZ);
+                            if (obstacles.some((obs) => aabbOverlaps(testBox, obs))) break;
+                            curZ = nextZ;
+                        }
+
+                        if (curX !== moveDrag.mesh.position.x || curZ !== moveDrag.mesh.position.z) {
+                            moveDrag.mesh.position.x = curX;
+                            moveDrag.mesh.position.z = curZ;
+                            selectionHighlightRef.current?.update(moveDrag.mesh);
+                            rulerSystemRef.current?.update(moveDrag.mesh);
+                            rulerSystemRef.current?.updateExtent(
+                                Object.values(meshMapRef.current).map((e) => e.mesh)
+                            );
+                        }
+                    }
+                    return;
+                }
+
+                if (!isInside) {
+                    canvas.style.cursor = 'default';
+                    return;
+                }
+
+                raycaster.setFromCamera(mouse, camera);
+                const meshList = Object.values(meshMapRef.current).map((entry) => entry.mesh);
+                const hits = raycaster.intersectObjects(meshList, false);
+                canvas.style.cursor = hits.length > 0 ? 'grab' : 'default';
+                return;
+            }
+
+            if (!isInside && !faceController.isDragging()) {
+                faceController.handleMouseOut();
+                return;
+            }
+            faceController.handlePointerMove(mouse);
+        };
+
+        const onPointerUp = (event) => {
+            if (event.button !== 0) return;
+
+            if (moveDrag) {
+                const { id, mesh } = moveDrag;
+                moveDrag = null;
+                controls.enabled = true;
+
+                mesh.geometry.computeBoundingBox();
+                const b = mesh.geometry.boundingBox;
+                const maxX = mesh.position.x + b.max.x * mesh.scale.x;
+                onStatsRef.current?.({
+                    id,
+                    posX: mesh.position.x,
+                    posZ: mesh.position.z,
+                    maxX
+                });
+
+                if (getCanvasMouse(event, mouse)) {
+                    raycaster.setFromCamera(mouse, camera);
+                    const meshList = Object.values(meshMapRef.current).map((entry) => entry.mesh);
+                    const hits = raycaster.intersectObjects(meshList, false);
+                    canvas.style.cursor = hits.length > 0 ? 'grab' : 'default';
+                } else {
+                    canvas.style.cursor = 'default';
+                }
+                return;
+            }
+
+            if (faceController.isDragging()) {
+                emptyClickStart = null;
+                getCanvasMouse(event, mouse);
+                faceController.handlePointerUp(mouse);
+                return;
+            }
+
+            if (emptyClickStart) {
+                const movedDist = Math.hypot(
+                    event.clientX - emptyClickStart.x,
+                    event.clientY - emptyClickStart.y
+                );
+                emptyClickStart = null;
+                if (movedDist < 5 && getCanvasMouse(event, mouse)) {
+                    onSelectRef.current?.(null);
+                }
+            }
+        };
+
+        const onPointerOut = (event) => {
+            if (!event.relatedTarget && !faceController.isDragging() && !moveDrag) {
+                faceController.handleMouseOut();
+                canvas.style.cursor = 'default';
+            }
+        };
+
+        window.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
+        window.addEventListener('mouseout', onPointerOut);
+
+        // 10. Animation Loop
+        const animate = () => {
+            animFrameRef.current = requestAnimationFrame(animate);
+            controls.update();
+            rulerSystem.updateZoomLOD(camera, controls.target, renderer.domElement.clientHeight);
+            renderer.render(scene, camera);
+        };
+        animate();
+
+        // 11. Resize Observer
+        const handleResize = () => {
+            if (!container) return;
+            const nw = container.clientWidth;
+            const nh = container.clientHeight;
+            if (nw === 0 || nh === 0) return;
+            camera.aspect = nw / nh;
+            camera.updateProjectionMatrix();
+            renderer.setSize(nw, nh);
+        };
+        const resizeObserver = new ResizeObserver(handleResize);
+        resizeObserver.observe(container);
+        window.addEventListener('resize', handleResize);
+
+        // 12. Cleanup
+        return () => {
+            cancelAnimationFrame(animFrameRef.current);
+            resizeObserver.disconnect();
+            window.removeEventListener('resize', handleResize);
+            window.removeEventListener('pointerdown', onPointerDown);
+            window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', onPointerUp);
+            window.removeEventListener('mouseout', onPointerOut);
+            rulerSystem.dispose();
+            selectionHighlight.dispose();
+            faceController.dispose();
+            controls.dispose();
+            scene.remove(levelGrid);
+            levelGrid.geometry.dispose();
+            levelGrid.material.dispose();
+
+            Object.values(meshMapRef.current).forEach(({ mesh, materials, wireframe, edgesMat }) => {
+                mesh.geometry.dispose();
+                wireframe.geometry.dispose();
+                edgesMat.dispose();
+                materials.forEach((m) => m.dispose());
+                scene.remove(mesh);
+            });
+            meshMapRef.current = {};
+
+            if (container && renderer.domElement.parentNode === container) {
+                container.removeChild(renderer.domElement);
+            }
+            renderer.dispose();
+            sceneRef.current = null;
+            cameraRef.current = null;
+            rendererRef.current = null;
+            controlsRef.current = null;
+            faceControllerRef.current = null;
+            rulerSystemRef.current = null;
+            selectionHighlightRef.current = null;
+            levelGridRef.current = null;
+        };
+    }, []);
+
+    // ----------------------------------------------------------------
+    // EFFECT 2: Synchronize Three.js Meshes with `volumes` State
+    // ----------------------------------------------------------------
+    useEffect(() => {
+        const scene = sceneRef.current;
+        if (!scene) return;
+
+        const currentIds = new Set(Object.keys(meshMapRef.current));
+        const nextIds = new Set(volumes.map((v) => v.id));
+
+        // 1. Remove deleted volumes
+        for (const id of currentIds) {
+            if (!nextIds.has(id)) {
+                const entry = meshMapRef.current[id];
+                if (entry) {
+                    entry.wireframe.geometry.dispose();
+                    entry.edgesMat.dispose();
+                    entry.mesh.geometry.dispose();
+                    entry.materials.forEach((m) => m.dispose());
+                    scene.remove(entry.mesh);
+                    delete meshMapRef.current[id];
+                }
+            }
+        }
+
+        // 2. Add new volumes
+        volumes.forEach((vol) => {
+            if (meshMapRef.current[vol.id]) return; // already in scene
+
+            const matType = vol.materialType || 'stone';
+            const profile = getMaterialProfile(matType);
+            const faceMaterials = Array.from({ length: 6 }, () => createFaceMaterial(matType));
+
+            const geom = new THREE.BoxGeometry();
+            const mesh = new THREE.Mesh(geom, faceMaterials);
+            const w = vol.width || INIT_SIZE;
+            const h = vol.height || INIT_SIZE;
+            const d = vol.depth || INIT_SIZE;
+            const baseY = vol.baseY ?? 0;
+
+            mesh.scale.set(w, h, d);
+            mesh.position.set(vol.posX ?? 0, baseY + h / 2, vol.posZ ?? 0);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.userData.draggable = true;
+            mesh.userData.volumeId = vol.id;
+            mesh.userData.levelId = vol.levelId;
+            mesh.userData.materialType = matType;
+
+            // Initial world-space UV mapping
+            updateGeometryWorldUVs(geom, mesh.scale, profile.unitSize);
+
+            // 80s CAD vector wireframe outline
+            const edgesGeom = new THREE.EdgesGeometry(geom);
+            const edgesMat = new THREE.LineBasicMaterial({
+                color: vol.id === selectedIdRef.current ? SELECTED_HIGHLIGHT_COLOR : UNSELECTED_EDGE_COLOR,
+                linewidth: 2
+            });
+            const wireframe = new THREE.LineSegments(edgesGeom, edgesMat);
+            mesh.add(wireframe);
+
+            scene.add(mesh);
+            meshMapRef.current[vol.id] = { mesh, materials: faceMaterials, wireframe, edgesMat };
+
+            // Fire initial stats
+            onStatsRef.current?.({
+                id: vol.id,
+                width: w,
+                height: h,
+                depth: d,
+                maxX: (vol.posX ?? 0) + w / 2,
+                maxY: baseY + h,
+                volume: w * h * d,
+                baseArea: w * d
+            });
+        });
+
+        // 3. Update material on existing volumes if changed in state
+        volumes.forEach((vol) => {
+            const entry = meshMapRef.current[vol.id];
+            if (!entry) return;
+
+            if (entry.mesh.userData.materialType !== vol.materialType) {
+                entry.mesh.userData.materialType = vol.materialType;
+                const profile = getMaterialProfile(vol.materialType);
+                entry.materials.forEach((mat) => applyMaterialProfile(mat, vol.materialType));
+                updateGeometryWorldUVs(entry.mesh.geometry, entry.mesh.scale, profile.unitSize);
+            }
+        });
+
+        // Extend X/Z ground rulers to reach at least the farthest volume
+        rulerSystemRef.current?.updateExtent(
+            Object.values(meshMapRef.current).map((e) => e.mesh)
+        );
+    }, [volumes]);
+
+    // ----------------------------------------------------------------
+    // EFFECT 3: Selection Highlight (Neon Green Shell + Outer Cage) & Ruler Target
+    // ----------------------------------------------------------------
+    useEffect(() => {
+        Object.entries(meshMapRef.current).forEach(([id, entry]) => {
+            const isSelected = id === selectedId;
+
+            // Wireframe edges: Selected is bright neon green, unselected is CAD yellow
+            entry.edgesMat.color.set(isSelected ? SELECTED_HIGHLIGHT_COLOR : UNSELECTED_EDGE_COLOR);
+            entry.edgesMat.needsUpdate = true;
+        });
+
+        // Position selection glow shell + outer cage + brackets & height ruler on the selected volume
+        const selectedEntry = selectedId ? meshMapRef.current[selectedId] : null;
+        if (selectedEntry) {
+            selectionHighlightRef.current?.update(selectedEntry.mesh);
+            if (rulerSystemRef.current) {
+                rulerSystemRef.current.setHeightVisible(true);
+                rulerSystemRef.current.update(selectedEntry.mesh);
+            }
+        } else {
+            selectionHighlightRef.current?.hide();
+            if (rulerSystemRef.current) {
+                rulerSystemRef.current.setHeightVisible(false);
+            }
+        }
+    }, [selectedId, volumes]);
+
+    return (
+        <Box
+            ref={containerRef}
+            w="100%"
+            h="100%"
+            position="relative"
+            overflow="hidden"
+            bg="black"
+        />
+    );
+};
+
+export default SimpleCubeViewer;
