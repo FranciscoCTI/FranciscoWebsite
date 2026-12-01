@@ -1,5 +1,6 @@
 import React from 'react'
-import { Box, Center, Container, Divider, HStack, Stack, Flex, Link } from '@chakra-ui/react';
+import { Box, Center, Container, Divider, HStack, Stack, Flex, Link, Text, Button } from '@chakra-ui/react';
+import { Link as RouterLink } from 'react-router-dom';
 import { BriefInfo } from '../components/BriefInfo';
 import { useEmployerStore } from '../store/employer.jsx';
 import { useEffect } from 'react';
@@ -54,6 +55,35 @@ const HomePage = () => {
                     />
 
                 </BriefInfo>
+
+                <Container
+                    as={RouterLink}
+                    to="/Prototype"
+                    display="block"
+                    border="1px solid black"
+                    maxW="container.lg"
+                    padding={35}
+                    bg="black"
+                    fontFamily="monospace"
+                    color="green.500"
+                    fontSize={20}
+                    paddingBottom={10}
+                    cursor="pointer"
+                    _hover={{ borderColor: 'yellow' }}
+                >
+                    <Text justify="left" color="yellow" fontSize={40}>
+                        ¿Do you want to see something cool?
+                    </Text>
+                    <Button
+                        size="lg"
+                        mt={5}
+                        colorScheme="yellow"
+                        variant="outline"
+                        borderRadius={0}
+                    >
+                        Prototype
+                    </Button>
+                </Container>
             </Stack>
         </>
     )

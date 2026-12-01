@@ -1,5 +1,5 @@
 import React from 'react'
-import { Container, Flex, Text, HStack, Button, Icon, useColorMode } from '@chakra-ui/react'
+import { Box, Container, Flex, Text, HStack, Button, Icon, useColorMode } from '@chakra-ui/react'
 import { Link } from 'react-router-dom';
 import { IoMoon } from 'react-icons/io5';
 import { LuSun } from 'react-icons/lu';
@@ -11,31 +11,81 @@ const NavBar = () => {
     return (
         <Container maxW={"1400px"} px={4}>
             <Flex
-                h={20}
+                minH={24}
+                py={2}
                 alignItems={"center"}
                 justifyContent={"space-between"}
                 flexDir={{ base: 'column', sm: 'row' }}
-
+                gap={3}
             >
-                <Text
-                    fontSize="30px"
-                    fontFamily="monospace"
-                    letterSpacing="0.08em"
-                    textTransform="uppercase"
-                >
-                    <Link
-                        as={"/"}
-                        to="/"
-                        color="gray.200"
-                        textDecoration="none"
+                <Link to="/" style={{ textDecoration: 'none' }}>
+                    <Box
+                        w={{ base: '100%', md: 'auto' }}
+                        minW={{ md: '30vw' }}
+                        bg="black"
+                        borderLeft="3px solid"
+                        borderColor="green.400"
+                        pl={4}
+                        pr={4}
+                        py={2.5}
+                        fontFamily="monospace"
+                        textTransform="uppercase"
+                        transition="all 0.15s ease"
                         _hover={{
-                            textDecoration: "underline",
-                            color: "black",
+                            borderColor: "yellow.300"
                         }}
                     >
-                        Francisco Contreras : AEC Developer
-                    </Link>
-                </Text>
+                        <Flex alignItems="center" gap={2.5} py={1.5} flexWrap="nowrap">
+                            <Text
+                                fontSize="26px"
+                                fontWeight="bold"
+                                color="green.400"
+                                lineHeight="1"
+                                flexShrink={0}
+                            >
+                                &gt;
+                            </Text>
+                            <Text
+                                as="span"
+                                display="inline-block"
+                                fontSize={{ base: '18px', xl: '22px' }}
+                                fontWeight="bold"
+                                lineHeight="1"
+                                letterSpacing="0.09em"
+                                color="yellow.300"
+                                textShadow="0 0 8px rgba(250, 204, 21, 0.45)"
+                                whiteSpace="nowrap"
+                                transform="scaleY(1.65)"
+                                transformOrigin="center"
+                            >
+                                FRANCISCO CONTRERAS
+                            </Text>
+                            <Text
+                                as="span"
+                                display="inline-block"
+                                fontSize={{ base: '14px', xl: '16px' }}
+                                fontWeight="bold"
+                                lineHeight="1"
+                                letterSpacing="0.06em"
+                                color="green.400"
+                                whiteSpace="nowrap"
+                                transform="scaleY(1.5)"
+                                transformOrigin="center"
+                            >
+                                : AEC DEVELOPER
+                            </Text>
+                            <Box
+                                as="span"
+                                display="inline-block"
+                                w="11px"
+                                h="32px"
+                                bg="green.400"
+                                flexShrink={0}
+                                sx={{ animation: "cad-cursor-blink 1s step-end infinite" }}
+                            />
+                        </Flex>
+                    </Box>
+                </Link>
                 <HStack spacing={2} alignItems={"center"} fontFamily={'monospace'}>
                     <Link to={"/employers"}>
                         <Button borderRadius={0}>
@@ -50,6 +100,11 @@ const NavBar = () => {
                     <Link to={"/Technologies"}>
                         <Button borderRadius={0}>
                             Technologies
+                        </Button>
+                    </Link>
+                    <Link to={"/Prototype"}>
+                        <Button borderRadius={0}>
+                            Prototype
                         </Button>
                     </Link>
                     <Link to={"/contact"}>

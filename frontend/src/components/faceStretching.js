@@ -156,7 +156,16 @@ export function createStretchableCylinder(
 // ----------------------------------------------------
 // Controller for Solid Face Grabbing & Stretching
 // ----------------------------------------------------
-export function createFaceStretchController({ scene, camera, renderer, controls, onGeometryChange }) {
+export function createFaceStretchController({
+    scene,
+    camera,
+    renderer,
+    controls,
+    onGeometryChange,
+    snapStep = 0,
+    minSize = 0.1,
+    getObstacles = null
+}) {
     const selectionColor = 0x2563eb;
     const gripHelper = createGripHelper(scene);
 
@@ -204,6 +213,56 @@ export function createFaceStretchController({ scene, camera, renderer, controls,
         gripHelper.position.copy(localCenter.applyMatrix4(draggable.matrixWorld));
     }
 
+    function getMeshWorldAABB(mesh) {
+        mesh.geometry.computeBoundingBox();
+        const b = mesh.geometry.boundingBox;
+        return {
+            x: { min: mesh.position.x + b.min.x * mesh.scale.x, max: mesh.position.x + b.max.x * mesh.scale.x },
+            y: { min: mesh.position.y + b.min.y * mesh.scale.y, max: mesh.position.y + b.max.y * mesh.scale.y },
+            z: { min: mesh.position.z + b.min.z * mesh.scale.z, max: mesh.position.z + b.max.z * mesh.scale.z }
+        };
+    }
+
+    function overlapsPerpendicular(boxA, boxB, axis, eps = 1e-4) {
+        for (const ax of ['x', 'y', 'z']) {
+            if (ax === axis) continue;
+            if (boxA[ax].max <= boxB[ax].min + eps || boxA[ax].min >= boxB[ax].max - eps) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Prevent the moving face from crossing into any other obstacle volume
+    function getCollisionMaxWorldSpan(axisScale, outwardDir) {
+        if (!getObstacles) return Infinity;
+        const obstacles = getObstacles(draggable);
+        if (!obstacles || obstacles.length === 0) return Infinity;
+
+        const eps = 1e-4;
+        const dragBox = getMeshWorldAABB(draggable);
+        const initialFaceWorld = draggable.position[selectedAxis] + selectedFaceInitialCoord * axisScale;
+        const oppositeWorld = draggable.position[selectedAxis] + selectedFaceOppositeCoord * axisScale;
+
+        let maxSpan = Infinity;
+        for (const obsMesh of obstacles) {
+            if (!obsMesh || !obsMesh.geometry) continue;
+            const obsBox = getMeshWorldAABB(obsMesh);
+            if (!overlapsPerpendicular(dragBox, obsBox, selectedAxis, eps)) continue;
+
+            if (outwardDir > 0) {
+                if (obsBox[selectedAxis].min >= initialFaceWorld - eps) {
+                    maxSpan = Math.min(maxSpan, obsBox[selectedAxis].min - oppositeWorld);
+                }
+            } else {
+                if (obsBox[selectedAxis].max <= initialFaceWorld + eps) {
+                    maxSpan = Math.min(maxSpan, oppositeWorld - obsBox[selectedAxis].max);
+                }
+            }
+        }
+        return maxSpan;
+    }
+
     function resizeFace1(mouseVec) {
         if (!draggable || !selectedFaceNormal || !selectedAxis) return;
 
@@ -217,34 +276,74 @@ export function createFaceStretchController({ scene, camera, renderer, controls,
         // Transform world drag delta into local mesh coordinates
         const invRotation = draggable.quaternion.clone().invert();
         const localDeltaVec = worldDelta.applyQuaternion(invRotation);
-        const localDelta = localDeltaVec[selectedAxis] / draggable.scale[selectedAxis];
+        const axisScale = draggable.scale[selectedAxis] || 1;
+        const outwardDir = selectedFaceLocalNormal[selectedAxis] > 0 ? 1 : -1;
+        const maxCollisionSpan = getCollisionMaxWorldSpan(axisScale, outwardDir);
 
+        let snappedTargetCoord = null;
+        if (snapStep > 0) {
+            const initialWorldSpan = Math.abs(selectedFaceInitialCoord - selectedFaceOppositeCoord) * axisScale;
+            const outwardWorldDelta = localDeltaVec[selectedAxis] * outwardDir;
+            const rawWorldSpan = initialWorldSpan + outwardWorldDelta;
+            let snappedWorldSpan = Math.round(rawWorldSpan / snapStep) * snapStep;
+            if (maxCollisionSpan < Infinity) {
+                const maxSnapped = Math.floor((maxCollisionSpan + 1e-4) / snapStep) * snapStep;
+                snappedWorldSpan = Math.min(snappedWorldSpan, maxSnapped);
+            }
+            snappedWorldSpan = Math.max(minSize, snappedWorldSpan);
+            snappedTargetCoord = selectedFaceOppositeCoord + outwardDir * (snappedWorldSpan / axisScale);
+        }
+
+        const localDelta = localDeltaVec[selectedAxis] / axisScale;
         const axisIndex = selectedAxis === 'x' ? 0 : (selectedAxis === 'y' ? 1 : 2);
         const positions = draggable.geometry.attributes.position;
+        let geometryChanged = false;
 
         for (let i = 0; i < positions.count; i++) {
             const originalCoord = initialPositions[i * 3 + axisIndex];
 
             // Is this vertex on the selected face?
             if (Math.abs(originalCoord - selectedFaceInitialCoord) < 0.001) {
-                let targetCoord = originalCoord + localDelta;
-
-                // Prevent face from collapsing past the opposite face (minimum 0.1 units)
-                if (selectedFaceLocalNormal[selectedAxis] > 0) {
-                    targetCoord = Math.max(selectedFaceOppositeCoord + 0.1, targetCoord);
+                let targetCoord;
+                if (snappedTargetCoord !== null) {
+                    targetCoord = snappedTargetCoord;
                 } else {
-                    targetCoord = Math.min(selectedFaceOppositeCoord - 0.1, targetCoord);
+                    targetCoord = originalCoord + localDelta;
+                    const maxLocalSpan = maxCollisionSpan < Infinity ? maxCollisionSpan / axisScale : Infinity;
+                    if (outwardDir > 0) {
+                        targetCoord = Math.max(selectedFaceOppositeCoord + minSize, targetCoord);
+                        if (maxLocalSpan < Infinity) {
+                            targetCoord = Math.min(selectedFaceOppositeCoord + maxLocalSpan, targetCoord);
+                        }
+                    } else {
+                        targetCoord = Math.min(selectedFaceOppositeCoord - minSize, targetCoord);
+                        if (maxLocalSpan < Infinity) {
+                            targetCoord = Math.max(selectedFaceOppositeCoord - maxLocalSpan, targetCoord);
+                        }
+                    }
                 }
 
-                if (selectedAxis === 'x') {
-                    positions.setX(i, targetCoord);
-                } else if (selectedAxis === 'y') {
-                    positions.setY(i, targetCoord);
-                } else if (selectedAxis === 'z') {
-                    positions.setZ(i, targetCoord);
+                const currentCoord =
+                    selectedAxis === 'x'
+                        ? positions.getX(i)
+                        : selectedAxis === 'y'
+                            ? positions.getY(i)
+                            : positions.getZ(i);
+
+                if (Math.abs(currentCoord - targetCoord) > 1e-6) {
+                    geometryChanged = true;
+                    if (selectedAxis === 'x') {
+                        positions.setX(i, targetCoord);
+                    } else if (selectedAxis === 'y') {
+                        positions.setY(i, targetCoord);
+                    } else if (selectedAxis === 'z') {
+                        positions.setZ(i, targetCoord);
+                    }
                 }
             }
         }
+
+        if (!geometryChanged) return;
 
         positions.needsUpdate = true;
         draggable.geometry.computeBoundingBox();
@@ -476,13 +575,4 @@ export function createFaceStretchController({ scene, camera, renderer, controls,
         dispose
     };
 
-    return {
-        gripHelper,
-        handleClick,
-        handleMouseMove,
-        handleMouseOut,
-        isDragging,
-        dropDraggable,
-        dispose
-    };
 }
