@@ -391,6 +391,64 @@ function createSteelCanvases() {
     return { colorCanvas, bumpCanvas };
 }
 
+function createGrassCanvases() {
+    const size = 512;
+    const colorCanvas = document.createElement('canvas');
+    colorCanvas.width = size;
+    colorCanvas.height = size;
+    const cCtx = colorCanvas.getContext('2d');
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bCtx = bumpCanvas.getContext('2d');
+
+    // Subtle muted lawn green base
+    cCtx.fillStyle = '#334d2e';
+    cCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+
+    // Soft organic lawn tonal patches
+    for (let i = 0; i < 40; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 35 + Math.random() * 65;
+        const grad = cCtx.createRadialGradient(x, y, 2, x, y, r);
+        grad.addColorStop(0, Math.random() > 0.5 ? 'rgba(66, 98, 56, 0.25)' : 'rgba(38, 58, 34, 0.25)');
+        grad.addColorStop(1, 'rgba(51, 77, 46, 0)');
+        cCtx.fillStyle = grad;
+        cCtx.beginPath();
+        cCtx.arc(x, y, r, 0, Math.PI * 2);
+        cCtx.fill();
+    }
+
+    // Subtle fine grass blade strokes
+    for (let i = 0; i < 4500; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const len = 3 + Math.random() * 5;
+        const angle = (Math.random() - 0.5) * 0.6;
+        const light = Math.random() > 0.45;
+
+        cCtx.strokeStyle = light ? 'rgba(110, 148, 86, 0.28)' : 'rgba(26, 42, 24, 0.30)';
+        cCtx.lineWidth = 1.1;
+        cCtx.beginPath();
+        cCtx.moveTo(x, y);
+        cCtx.lineTo(x + Math.sin(angle) * len, y - Math.cos(angle) * len);
+        cCtx.stroke();
+
+        bCtx.strokeStyle = light ? 'rgba(220, 220, 220, 0.35)' : 'rgba(60, 60, 60, 0.35)';
+        bCtx.lineWidth = 1.1;
+        bCtx.beginPath();
+        bCtx.moveTo(x, y);
+        bCtx.lineTo(x + Math.sin(angle) * len, y - Math.cos(angle) * len);
+        bCtx.stroke();
+    }
+
+    return { colorCanvas, bumpCanvas };
+}
+
 // ----------------------------------------------------
 // 2. TEXTURE RETRIEVAL & CACHING
 // ----------------------------------------------------
@@ -406,6 +464,7 @@ export function getTexturePair(type) {
     else if (key === 'wood') canvases = createWoodCanvases();
     else if (key === 'earth') canvases = createEarthCanvases();
     else if (key === 'steel') canvases = createSteelCanvases();
+    else if (key === 'grass') canvases = createGrassCanvases();
 
     if (!canvases) return { map: null, bumpMap: null };
 
@@ -466,6 +525,14 @@ export const MATERIAL_PROFILES = {
         roughness: 0.20,
         metalness: 0.92,
         bumpScale: 0.015
+    },
+    grass: {
+        id: 'grass',
+        label: 'GRASS',
+        unitSize: { x: 2.0, y: 2.0 },
+        roughness: 0.92,
+        metalness: 0.0,
+        bumpScale: 0.025
     }
 };
 

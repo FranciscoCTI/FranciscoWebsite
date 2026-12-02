@@ -8,7 +8,8 @@ import { createRulerSystem } from './rulerHelper';
 
 const INIT_SIZE = 4; // default initial dimensions (4m x 4m x 4m)
 const UNSELECTED_EDGE_COLOR = 0xfacc15; // 80s CAD yellow
-const SELECTED_HIGHLIGHT_COLOR = 0x00ff66; // Bright neon green (distinct from face-grab blue)
+const SELECTED_HIGHLIGHT_COLOR = 0x00ff66; // Bright neon green for building solids
+const SITE_HIGHLIGHT_COLOR = 0x38bdf8; // Sky cyan-blue for Site selection bounding box
 
 function createSelectionHighlight(scene) {
     const group = new THREE.Group();
@@ -57,11 +58,14 @@ function createSelectionHighlight(scene) {
 
     scene.add(group);
 
-    function update(mesh) {
+    function update(mesh, color = SELECTED_HIGHLIGHT_COLOR) {
         if (!mesh || !mesh.geometry) {
             group.visible = false;
             return;
         }
+
+        shellMat.color.set(color);
+        cageMat.color.set(color);
 
         mesh.geometry.computeBoundingBox();
         const box = mesh.geometry.boundingBox;
@@ -90,7 +94,7 @@ function createSelectionHighlight(scene) {
 
         // Corner brackets sit at 0.28m clearance with fixed-proportion arms
         const bPad = 0.28;
-        const arm = Math.min(0.85, Math.min(w, h, d) * 0.35);
+        const arm = Math.min(0.85, Math.min(w, Math.max(h, 0.5), d) * 0.35);
         const xs = [minX - bPad, maxX + bPad];
         const ys = [minY - bPad, maxY + bPad];
         const zs = [minZ - bPad, maxZ + bPad];
@@ -140,13 +144,61 @@ function createSelectionHighlight(scene) {
     return { update, hide, dispose };
 }
 
+function updatePlaneWorldUVs(geometry, scale, unitSize = { x: 2.0, y: 2.0 }) {
+    if (!geometry || !geometry.attributes.position || !geometry.attributes.uv) return;
+    const pos = geometry.attributes.position;
+    const uv = geometry.attributes.uv;
+    const sx = scale ? scale.x : 1;
+    const sz = scale ? scale.z : 1;
+    const uScale = unitSize.x || 2.0;
+    const vScale = unitSize.y || 2.0;
+    for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getX(i) * sx) / uScale, (-pos.getZ(i) * sz) / vScale);
+    }
+    uv.needsUpdate = true;
+}
+
+function syncMeshVerticalBounds(entry, targetBaseY, targetHeight, materialType) {
+    if (!entry || !entry.mesh) return false;
+    const mesh = entry.mesh;
+    mesh.geometry.computeBoundingBox();
+    const b = mesh.geometry.boundingBox;
+    const curMinY = mesh.position.y + b.min.y * mesh.scale.y;
+    const curMaxY = mesh.position.y + b.max.y * mesh.scale.y;
+    const targetMaxY = targetBaseY + targetHeight;
+
+    if (Math.abs(curMinY - targetBaseY) <= 1e-4 && Math.abs(curMaxY - targetMaxY) <= 1e-4) {
+        return false;
+    }
+
+    const midY = (b.min.y + b.max.y) / 2;
+    const positions = mesh.geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+        positions.setY(i, positions.getY(i) >= midY ? 0.5 : -0.5);
+    }
+    positions.needsUpdate = true;
+    mesh.scale.y = targetHeight;
+    mesh.position.y = targetBaseY + targetHeight / 2;
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+
+    entry.wireframe.geometry.dispose();
+    entry.wireframe.geometry = new THREE.EdgesGeometry(mesh.geometry);
+
+    const profile = getMaterialProfile(materialType || 'stone');
+    updateGeometryWorldUVs(mesh.geometry, mesh.scale, profile.unitSize);
+    return true;
+}
+
 const SimpleCubeViewer = ({
     volumes = [],
+    site = null,
     selectedId = null,
     activeLevelElevation = 0,
     moveMode = false,
     onSelectVolume,
-    onStatsUpdate
+    onStatsUpdate,
+    onSiteUpdate
 }) => {
     const containerRef = useRef(null);
 
@@ -159,6 +211,7 @@ const SimpleCubeViewer = ({
     const rulerSystemRef = useRef(null);
     const selectionHighlightRef = useRef(null);
     const levelGridRef = useRef(null);
+    const siteEntryRef = useRef(null);
     const animFrameRef = useRef(null);
 
     // Map of live mesh objects keyed by volume id: { [id]: { mesh, materials, wireframe, edgesMat } }
@@ -167,6 +220,8 @@ const SimpleCubeViewer = ({
     // Keep props mirrored in refs for event callbacks
     const volumesRef = useRef(volumes);
     volumesRef.current = volumes;
+    const siteRef = useRef(site);
+    siteRef.current = site;
     const selectedIdRef = useRef(selectedId);
     selectedIdRef.current = selectedId;
     const moveModeRef = useRef(moveMode);
@@ -175,6 +230,21 @@ const SimpleCubeViewer = ({
     onSelectRef.current = onSelectVolume;
     const onStatsRef = useRef(onStatsUpdate);
     onStatsRef.current = onStatsUpdate;
+    const onSiteUpdateRef = useRef(onSiteUpdate);
+    onSiteUpdateRef.current = onSiteUpdate;
+
+    // Sync Site visibility toggle
+    useEffect(() => {
+        const siteEntry = siteEntryRef.current;
+        if (!siteEntry || !site) return;
+        siteEntry.mesh.visible = !!site.visible;
+        if (!site.visible && selectedIdRef.current === site.id) {
+            onSelectRef.current?.(null);
+        }
+        const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh);
+        if (siteEntry.mesh.visible) extentMeshes.push(siteEntry.mesh);
+        rulerSystemRef.current?.updateExtent(extentMeshes);
+    }, [site?.visible, site?.id]);
 
     // Move X/Z axis + numbers to the active level's base, and show subtle elevated grid when > 0
     useEffect(() => {
@@ -216,8 +286,8 @@ const SimpleCubeViewer = ({
         scene.background = new THREE.Color(0x000000);
         sceneRef.current = scene;
 
-        // 2. Camera
-        const camera = new THREE.PerspectiveCamera(45, cw / ch, 0.1, 1000);
+        // 2. Camera (near=0.5 improves depth-buffer precision and eliminates z-fighting)
+        const camera = new THREE.PerspectiveCamera(45, cw / ch, 0.5, 1000);
         camera.position.set(16, 12, 22);
         camera.lookAt(0, 2, 0);
         cameraRef.current = camera;
@@ -238,9 +308,9 @@ const SimpleCubeViewer = ({
         controls.target.set(0, 2, 0);
         controlsRef.current = controls;
 
-        // 5. 80s Vector Grid (dark green base; yellow X/Z axes come from rulerSystem at active level)
+        // 5. 80s Vector Grid (at -0.03 m to avoid glitching with y = 0 solid bases and -0.05 m site)
         const grid = new THREE.GridHelper(100, 100, 0x1a472a, 0x1a472a);
-        grid.position.y = 0;
+        grid.position.y = -0.03;
         scene.add(grid);
 
         const levelGrid = new THREE.GridHelper(60, 60, 0x14532d, 0x14532d);
@@ -265,7 +335,37 @@ const SimpleCubeViewer = ({
         fillLight.position.set(-20, 15, -20);
         scene.add(fillLight);
 
-        // 7. Height & Z-Axis Ruler System & Volume Selection Highlight
+        // 7. Site Entity (flat plane without volume, positioned at -0.05 m)
+        const initSite = siteRef.current || { id: 'site-1', visible: true, width: 24, depth: 24 };
+        const siteMat = createFaceMaterial('grass');
+        siteMat.side = THREE.DoubleSide;
+        const siteMats = [siteMat];
+        const siteGeom = new THREE.PlaneGeometry(1, 1);
+        siteGeom.rotateX(-Math.PI / 2);
+        const siteMesh = new THREE.Mesh(siteGeom, siteMat);
+        siteMesh.scale.set(initSite.width || 24, 1, initSite.depth || 24);
+        siteMesh.position.set(0, -0.05, 0);
+        siteMesh.receiveShadow = true;
+        siteMesh.visible = !!initSite.visible;
+        siteMesh.userData.draggable = true;
+        siteMesh.userData.volumeId = initSite.id;
+        siteMesh.userData.isSite = true;
+        const grassProfile = getMaterialProfile('grass');
+        updatePlaneWorldUVs(siteGeom, siteMesh.scale, grassProfile.unitSize);
+
+        const siteEdgesGeom = new THREE.EdgesGeometry(siteGeom);
+        const siteEdgesMat = new THREE.LineBasicMaterial({ color: 0x4d7c0f, linewidth: 2 });
+        const siteWireframe = new THREE.LineSegments(siteEdgesGeom, siteEdgesMat);
+        siteMesh.add(siteWireframe);
+        scene.add(siteMesh);
+        siteEntryRef.current = {
+            mesh: siteMesh,
+            materials: siteMats,
+            wireframe: siteWireframe,
+            edgesMat: siteEdgesMat
+        };
+
+        // 7b. Height & Z-Axis Ruler System & Volume Selection Highlight
         const rulerSystem = createRulerSystem(scene);
         rulerSystem.setAxisElevation(activeLevelElevation);
         rulerSystemRef.current = rulerSystem;
@@ -281,10 +381,14 @@ const SimpleCubeViewer = ({
             controls,
             snapStep: 1,
             minSize: 1,
-            getObstacles: (activeMesh) =>
-                Object.values(meshMapRef.current)
+            getObstacles: (activeMesh, axis) => {
+                // Site sits below ground and never collides with building solids;
+                // Vertical (Y) stretch modifies the entire level height and shifts upper levels.
+                if (activeMesh?.userData?.isSite || axis === 'y') return [];
+                return Object.values(meshMapRef.current)
                     .map((entry) => entry.mesh)
-                    .filter((m) => m !== activeMesh),
+                    .filter((m) => m !== activeMesh);
+            },
             onGeometryChange: (mesh) => {
                 const id = mesh.userData.volumeId;
                 mesh.geometry.computeBoundingBox();
@@ -294,6 +398,31 @@ const SimpleCubeViewer = ({
                 const md = (box.max.z - box.min.z) * mesh.scale.z;
                 const maxX = mesh.position.x + box.max.x * mesh.scale.x;
                 const maxY = mesh.position.y + box.max.y * mesh.scale.y;
+
+                const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh);
+                if (siteEntryRef.current?.mesh?.visible) {
+                    extentMeshes.push(siteEntryRef.current.mesh);
+                }
+
+                // Handle Site lateral resizing
+                if (mesh.userData.isSite) {
+                    const sEntry = siteEntryRef.current;
+                    if (sEntry) {
+                        sEntry.wireframe.geometry.dispose();
+                        sEntry.wireframe.geometry = new THREE.EdgesGeometry(mesh.geometry);
+                    }
+                    if (id === selectedIdRef.current) {
+                        selectionHighlightRef.current?.update(mesh, SITE_HIGHLIGHT_COLOR);
+                    }
+                    rulerSystemRef.current?.updateExtent(extentMeshes);
+                    updatePlaneWorldUVs(mesh.geometry, mesh.scale, getMaterialProfile('grass').unitSize);
+                    onSiteUpdateRef.current?.({
+                        width: mw,
+                        depth: md,
+                        area: mw * md
+                    });
+                    return;
+                }
 
                 // Sync wireframe edges
                 const entry = meshMapRef.current[id];
@@ -307,9 +436,7 @@ const SimpleCubeViewer = ({
                     rulerSystemRef.current?.update(mesh);
                     selectionHighlightRef.current?.update(mesh);
                 }
-                rulerSystemRef.current?.updateExtent(
-                    Object.values(meshMapRef.current).map((e) => e.mesh)
-                );
+                rulerSystemRef.current?.updateExtent(extentMeshes);
 
                 // Keep UVs world-scale so material elements never distort
                 const vol = volumesRef.current.find((v) => v.id === id);
@@ -372,6 +499,16 @@ const SimpleCubeViewer = ({
             );
         };
 
+        const getPickableMeshes = () => {
+            const list = Object.values(meshMapRef.current)
+                .map((entry) => entry.mesh)
+                .filter((m) => m.visible);
+            if (siteEntryRef.current?.mesh?.visible) {
+                list.push(siteEntryRef.current.mesh);
+            }
+            return list;
+        };
+
         const onPointerDown = (event) => {
             if (event.button !== 0) return;
             const isInside = getCanvasMouse(event, mouse);
@@ -380,12 +517,12 @@ const SimpleCubeViewer = ({
                 return;
             }
 
-            // Volume Selection: Raycast against volume meshes
+            // Volume / Site Selection: Raycast against visible meshes
             raycaster.setFromCamera(mouse, camera);
-            const meshList = Object.values(meshMapRef.current).map((entry) => entry.mesh);
-            const hits = raycaster.intersectObjects(meshList, true);
+            const meshList = getPickableMeshes();
+            const hits = raycaster.intersectObjects(meshList, false);
             const volumeHit = hits.find(
-                (h) => h.object.userData && h.object.userData.volumeId
+                (h) => h.object.visible && h.object.userData && h.object.userData.volumeId
             );
 
             if (volumeHit) {
@@ -396,9 +533,9 @@ const SimpleCubeViewer = ({
                     onSelectRef.current?.(clickedId, clickedLevelId);
                 }
 
-                // In Move Mode, grabbing a volume initiates lateral X/Z displacement
+                // In Move Mode, grabbing a volume/site initiates lateral X/Z displacement
                 if (moveModeRef.current) {
-                    const hitMesh = meshMapRef.current[clickedId]?.mesh;
+                    const hitMesh = volumeHit.object;
                     if (hitMesh) {
                         movePlane.setFromNormalAndCoplanarPoint(
                             new THREE.Vector3(0, 1, 0),
@@ -438,10 +575,12 @@ const SimpleCubeViewer = ({
                         const targetX = moveDrag.startPosX + Math.round(planeHit.x - moveDrag.startHitPoint.x);
                         const targetZ = moveDrag.startPosZ + Math.round(planeHit.z - moveDrag.startHitPoint.z);
 
-                        const obstacles = Object.values(meshMapRef.current)
-                            .map((e) => e.mesh)
-                            .filter((m) => m !== moveDrag.mesh)
-                            .map((m) => getWorldBoxAt(m, m.position.x, m.position.z));
+                        const obstacles = moveDrag.mesh.userData.isSite
+                            ? []
+                            : Object.values(meshMapRef.current)
+                                .map((e) => e.mesh)
+                                .filter((m) => m !== moveDrag.mesh)
+                                .map((m) => getWorldBoxAt(m, m.position.x, m.position.z));
 
                         let curX = moveDrag.mesh.position.x;
                         let curZ = moveDrag.mesh.position.z;
@@ -466,11 +605,14 @@ const SimpleCubeViewer = ({
                         if (curX !== moveDrag.mesh.position.x || curZ !== moveDrag.mesh.position.z) {
                             moveDrag.mesh.position.x = curX;
                             moveDrag.mesh.position.z = curZ;
-                            selectionHighlightRef.current?.update(moveDrag.mesh);
-                            rulerSystemRef.current?.update(moveDrag.mesh);
-                            rulerSystemRef.current?.updateExtent(
-                                Object.values(meshMapRef.current).map((e) => e.mesh)
+                            selectionHighlightRef.current?.update(
+                                moveDrag.mesh,
+                                moveDrag.mesh.userData.isSite ? SITE_HIGHLIGHT_COLOR : SELECTED_HIGHLIGHT_COLOR
                             );
+                            if (!moveDrag.mesh.userData.isSite) {
+                                rulerSystemRef.current?.update(moveDrag.mesh);
+                            }
+                            rulerSystemRef.current?.updateExtent(getPickableMeshes());
                         }
                     }
                     return;
@@ -482,8 +624,7 @@ const SimpleCubeViewer = ({
                 }
 
                 raycaster.setFromCamera(mouse, camera);
-                const meshList = Object.values(meshMapRef.current).map((entry) => entry.mesh);
-                const hits = raycaster.intersectObjects(meshList, false);
+                const hits = raycaster.intersectObjects(getPickableMeshes(), false);
                 canvas.style.cursor = hits.length > 0 ? 'grab' : 'default';
                 return;
             }
@@ -503,20 +644,21 @@ const SimpleCubeViewer = ({
                 moveDrag = null;
                 controls.enabled = true;
 
-                mesh.geometry.computeBoundingBox();
-                const b = mesh.geometry.boundingBox;
-                const maxX = mesh.position.x + b.max.x * mesh.scale.x;
-                onStatsRef.current?.({
-                    id,
-                    posX: mesh.position.x,
-                    posZ: mesh.position.z,
-                    maxX
-                });
+                if (!mesh.userData.isSite) {
+                    mesh.geometry.computeBoundingBox();
+                    const b = mesh.geometry.boundingBox;
+                    const maxX = mesh.position.x + b.max.x * mesh.scale.x;
+                    onStatsRef.current?.({
+                        id,
+                        posX: mesh.position.x,
+                        posZ: mesh.position.z,
+                        maxX
+                    });
+                }
 
                 if (getCanvasMouse(event, mouse)) {
                     raycaster.setFromCamera(mouse, camera);
-                    const meshList = Object.values(meshMapRef.current).map((entry) => entry.mesh);
-                    const hits = raycaster.intersectObjects(meshList, false);
+                    const hits = raycaster.intersectObjects(getPickableMeshes(), false);
                     canvas.style.cursor = hits.length > 0 ? 'grab' : 'default';
                 } else {
                     canvas.style.cursor = 'default';
@@ -526,8 +668,26 @@ const SimpleCubeViewer = ({
 
             if (faceController.isDragging()) {
                 emptyClickStart = null;
+                const droppedMesh = faceController.getActiveMesh();
                 getCanvasMouse(event, mouse);
                 faceController.handlePointerUp(mouse);
+
+                // Normalize vertical bounds to [baseY, baseY + height] in case -Y face was dragged
+                const droppedId = droppedMesh?.userData?.volumeId;
+                const droppedVol = droppedId ? volumesRef.current.find((v) => v.id === droppedId) : null;
+                const droppedEntry = droppedId ? meshMapRef.current[droppedId] : null;
+                if (droppedVol && droppedEntry) {
+                    const normalized = syncMeshVerticalBounds(
+                        droppedEntry,
+                        droppedVol.baseY ?? 0,
+                        droppedVol.height || INIT_SIZE,
+                        droppedVol.materialType
+                    );
+                    if (normalized && droppedId === selectedIdRef.current) {
+                        rulerSystemRef.current?.update(droppedEntry.mesh);
+                        selectionHighlightRef.current?.update(droppedEntry.mesh);
+                    }
+                }
                 return;
             }
 
@@ -594,6 +754,16 @@ const SimpleCubeViewer = ({
             scene.remove(levelGrid);
             levelGrid.geometry.dispose();
             levelGrid.material.dispose();
+
+            if (siteEntryRef.current) {
+                const s = siteEntryRef.current;
+                s.mesh.geometry.dispose();
+                s.wireframe.geometry.dispose();
+                s.edgesMat.dispose();
+                s.materials.forEach((m) => m.dispose());
+                scene.remove(s.mesh);
+                siteEntryRef.current = null;
+            }
 
             Object.values(meshMapRef.current).forEach(({ mesh, materials, wireframe, edgesMat }) => {
                 mesh.geometry.dispose();
@@ -696,7 +866,8 @@ const SimpleCubeViewer = ({
             });
         });
 
-        // 3. Update material on existing volumes if changed in state
+        // 3. Update material and level-synced vertical bounds on existing volumes
+        const activeDraggedMesh = faceControllerRef.current?.getActiveMesh?.();
         volumes.forEach((vol) => {
             const entry = meshMapRef.current[vol.id];
             if (!entry) return;
@@ -707,12 +878,24 @@ const SimpleCubeViewer = ({
                 entry.materials.forEach((mat) => applyMaterialProfile(mat, vol.materialType));
                 updateGeometryWorldUVs(entry.mesh.geometry, entry.mesh.scale, profile.unitSize);
             }
+
+            // Keep sibling solids on the same level & upper-level solids synced in height/elevation
+            if (entry.mesh !== activeDraggedMesh) {
+                syncMeshVerticalBounds(
+                    entry,
+                    vol.baseY ?? 0,
+                    vol.height || INIT_SIZE,
+                    vol.materialType
+                );
+            }
         });
 
-        // Extend X/Z ground rulers to reach at least the farthest volume
-        rulerSystemRef.current?.updateExtent(
-            Object.values(meshMapRef.current).map((e) => e.mesh)
-        );
+        // Extend X/Z ground rulers to reach at least the farthest volume (including Site)
+        const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh);
+        if (siteEntryRef.current?.mesh?.visible) {
+            extentMeshes.push(siteEntryRef.current.mesh);
+        }
+        rulerSystemRef.current?.updateExtent(extentMeshes);
     }, [volumes]);
 
     // ----------------------------------------------------------------
@@ -727,13 +910,26 @@ const SimpleCubeViewer = ({
             entry.edgesMat.needsUpdate = true;
         });
 
-        // Position selection glow shell + outer cage + brackets & height ruler on the selected volume
+        // Update Site wireframe color (blue when selected)
+        const siteEntry = siteEntryRef.current;
+        const isSiteSelected = siteEntry && selectedId === siteEntry.mesh.userData.volumeId && siteEntry.mesh.visible;
+        if (siteEntry) {
+            siteEntry.edgesMat.color.set(isSiteSelected ? SITE_HIGHLIGHT_COLOR : 0x4d7c0f);
+            siteEntry.edgesMat.needsUpdate = true;
+        }
+
+        // Position selection glow shell + outer cage + brackets & height ruler on the selected object
         const selectedEntry = selectedId ? meshMapRef.current[selectedId] : null;
         if (selectedEntry) {
-            selectionHighlightRef.current?.update(selectedEntry.mesh);
+            selectionHighlightRef.current?.update(selectedEntry.mesh, SELECTED_HIGHLIGHT_COLOR);
             if (rulerSystemRef.current) {
                 rulerSystemRef.current.setHeightVisible(true);
                 rulerSystemRef.current.update(selectedEntry.mesh);
+            }
+        } else if (isSiteSelected) {
+            selectionHighlightRef.current?.update(siteEntry.mesh, SITE_HIGHLIGHT_COLOR);
+            if (rulerSystemRef.current) {
+                rulerSystemRef.current.setHeightVisible(false);
             }
         } else {
             selectionHighlightRef.current?.hide();
@@ -741,7 +937,7 @@ const SimpleCubeViewer = ({
                 rulerSystemRef.current.setHeightVisible(false);
             }
         }
-    }, [selectedId, volumes]);
+    }, [selectedId, volumes, site?.visible]);
 
     return (
         <Box
