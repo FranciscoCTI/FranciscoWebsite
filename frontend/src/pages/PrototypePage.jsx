@@ -165,21 +165,15 @@ const PrototypePage = () => {
         });
     };
 
-    // Select volume or site from 3D viewer (auto-switch to Site tab when Site is selected)
+    // Select solid from 3D viewer (and sync active level if clicked solid belongs to another level)
     const handleSelectFromViewer = (id, levelId) => {
         if (!id) {
             setSelectedId(null);
             return;
         }
-        if (id === site.id) {
-            setActiveTab('site');
-            setSelectedId(id);
-            return;
-        }
         if (levelId && levelId !== selectedLevelId) {
             setSelectedLevelId(levelId);
         }
-        setActiveTab((prev) => (prev === 'site' ? 'solid' : prev));
         setSelectedId(id);
     };
 
@@ -781,7 +775,7 @@ const PrototypePage = () => {
                             p={3.5}
                             bg="black"
                             border="1px solid"
-                            borderColor={selectedId === site.id ? 'blue.300' : 'yellow'}
+                            borderColor="yellow"
                         >
                             <Text
                                 fontSize="xs"
@@ -807,7 +801,7 @@ const PrototypePage = () => {
                             p={3.5}
                             bg="black"
                             border="1px solid"
-                            borderColor={selectedId === site.id ? 'blue.300' : 'yellow'}
+                            borderColor="yellow"
                         >
                             <Text
                                 fontSize="xs"

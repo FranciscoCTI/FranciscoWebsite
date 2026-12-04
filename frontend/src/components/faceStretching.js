@@ -164,7 +164,9 @@ export function createFaceStretchController({
     onGeometryChange,
     snapStep = 0,
     minSize = 0.1,
-    getObstacles = null
+    getObstacles = null,
+    getContainmentBounds = null,
+    getOuterBounds = null
 }) {
     const selectionColor = 0x2563eb;
     const gripHelper = createGripHelper(scene);
@@ -263,6 +265,31 @@ export function createFaceStretchController({
         return maxSpan;
     }
 
+    function getContainmentMinWorldSpan(axisScale, outwardDir) {
+        if (!getContainmentBounds) return minSize;
+        const bounds = getContainmentBounds(draggable);
+        if (!bounds || !bounds[selectedAxis]) return minSize;
+
+        const oppositeWorld = draggable.position[selectedAxis] + selectedFaceOppositeCoord * axisScale;
+        if (outwardDir > 0) {
+            return Math.max(minSize, bounds[selectedAxis].max - oppositeWorld);
+        }
+        return Math.max(minSize, oppositeWorld - bounds[selectedAxis].min);
+    }
+
+    // Prevent a solid from stretching outside an enclosing outer boundary (e.g. Site)
+    function getOuterMaxWorldSpan(axisScale, outwardDir) {
+        if (!getOuterBounds) return Infinity;
+        const bounds = getOuterBounds(draggable, selectedAxis);
+        if (!bounds || !bounds[selectedAxis]) return Infinity;
+
+        const oppositeWorld = draggable.position[selectedAxis] + selectedFaceOppositeCoord * axisScale;
+        if (outwardDir > 0) {
+            return Math.max(minSize, bounds[selectedAxis].max - oppositeWorld);
+        }
+        return Math.max(minSize, oppositeWorld - bounds[selectedAxis].min);
+    }
+
     function resizeFace1(mouseVec) {
         if (!draggable || !selectedFaceNormal || !selectedAxis) return;
 
@@ -278,7 +305,11 @@ export function createFaceStretchController({
         const localDeltaVec = worldDelta.applyQuaternion(invRotation);
         const axisScale = draggable.scale[selectedAxis] || 1;
         const outwardDir = selectedFaceLocalNormal[selectedAxis] > 0 ? 1 : -1;
-        const maxCollisionSpan = getCollisionMaxWorldSpan(axisScale, outwardDir);
+        const maxCollisionSpan = Math.min(
+            getCollisionMaxWorldSpan(axisScale, outwardDir),
+            getOuterMaxWorldSpan(axisScale, outwardDir)
+        );
+        const minContainSpan = getContainmentMinWorldSpan(axisScale, outwardDir);
 
         let snappedTargetCoord = null;
         if (snapStep > 0) {
@@ -290,7 +321,8 @@ export function createFaceStretchController({
                 const maxSnapped = Math.floor((maxCollisionSpan + 1e-4) / snapStep) * snapStep;
                 snappedWorldSpan = Math.min(snappedWorldSpan, maxSnapped);
             }
-            snappedWorldSpan = Math.max(minSize, snappedWorldSpan);
+            const minSnapped = Math.ceil((minContainSpan - 1e-4) / snapStep) * snapStep;
+            snappedWorldSpan = Math.max(minSize, minSnapped, snappedWorldSpan);
             snappedTargetCoord = selectedFaceOppositeCoord + outwardDir * (snappedWorldSpan / axisScale);
         }
 

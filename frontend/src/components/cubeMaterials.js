@@ -403,8 +403,8 @@ function createGrassCanvases() {
     bumpCanvas.height = size;
     const bCtx = bumpCanvas.getContext('2d');
 
-    // Subtle muted lawn green base
-    cCtx.fillStyle = '#334d2e';
+    // Lighter fresh meadow green base
+    cCtx.fillStyle = '#5a8f49';
     cCtx.fillRect(0, 0, size, size);
     bCtx.fillStyle = '#808080';
     bCtx.fillRect(0, 0, size, size);
@@ -415,8 +415,8 @@ function createGrassCanvases() {
         const y = Math.random() * size;
         const r = 35 + Math.random() * 65;
         const grad = cCtx.createRadialGradient(x, y, 2, x, y, r);
-        grad.addColorStop(0, Math.random() > 0.5 ? 'rgba(66, 98, 56, 0.25)' : 'rgba(38, 58, 34, 0.25)');
-        grad.addColorStop(1, 'rgba(51, 77, 46, 0)');
+        grad.addColorStop(0, Math.random() > 0.5 ? 'rgba(116, 168, 88, 0.28)' : 'rgba(72, 118, 58, 0.25)');
+        grad.addColorStop(1, 'rgba(90, 143, 73, 0)');
         cCtx.fillStyle = grad;
         cCtx.beginPath();
         cCtx.arc(x, y, r, 0, Math.PI * 2);
@@ -431,7 +431,7 @@ function createGrassCanvases() {
         const angle = (Math.random() - 0.5) * 0.6;
         const light = Math.random() > 0.45;
 
-        cCtx.strokeStyle = light ? 'rgba(110, 148, 86, 0.28)' : 'rgba(26, 42, 24, 0.30)';
+        cCtx.strokeStyle = light ? 'rgba(162, 212, 128, 0.30)' : 'rgba(58, 96, 46, 0.26)';
         cCtx.lineWidth = 1.1;
         cCtx.beginPath();
         cCtx.moveTo(x, y);
