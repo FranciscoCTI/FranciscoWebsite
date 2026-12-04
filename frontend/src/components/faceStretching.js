@@ -164,7 +164,9 @@ export function createFaceStretchController({
     onGeometryChange,
     snapStep = 0,
     minSize = 0.1,
-    getObstacles = null
+    getObstacles = null,
+    getContainmentBounds = null,
+    getOuterBounds = null
 }) {
     const selectionColor = 0x2563eb;
     const gripHelper = createGripHelper(scene);
@@ -236,7 +238,7 @@ export function createFaceStretchController({
     // Prevent the moving face from crossing into any other obstacle volume
     function getCollisionMaxWorldSpan(axisScale, outwardDir) {
         if (!getObstacles) return Infinity;
-        const obstacles = getObstacles(draggable);
+        const obstacles = getObstacles(draggable, selectedAxis);
         if (!obstacles || obstacles.length === 0) return Infinity;
 
         const eps = 1e-4;
@@ -263,6 +265,31 @@ export function createFaceStretchController({
         return maxSpan;
     }
 
+    function getContainmentMinWorldSpan(axisScale, outwardDir) {
+        if (!getContainmentBounds) return minSize;
+        const bounds = getContainmentBounds(draggable);
+        if (!bounds || !bounds[selectedAxis]) return minSize;
+
+        const oppositeWorld = draggable.position[selectedAxis] + selectedFaceOppositeCoord * axisScale;
+        if (outwardDir > 0) {
+            return Math.max(minSize, bounds[selectedAxis].max - oppositeWorld);
+        }
+        return Math.max(minSize, oppositeWorld - bounds[selectedAxis].min);
+    }
+
+    // Prevent a solid from stretching outside an enclosing outer boundary (e.g. Site)
+    function getOuterMaxWorldSpan(axisScale, outwardDir) {
+        if (!getOuterBounds) return Infinity;
+        const bounds = getOuterBounds(draggable, selectedAxis);
+        if (!bounds || !bounds[selectedAxis]) return Infinity;
+
+        const oppositeWorld = draggable.position[selectedAxis] + selectedFaceOppositeCoord * axisScale;
+        if (outwardDir > 0) {
+            return Math.max(minSize, bounds[selectedAxis].max - oppositeWorld);
+        }
+        return Math.max(minSize, oppositeWorld - bounds[selectedAxis].min);
+    }
+
     function resizeFace1(mouseVec) {
         if (!draggable || !selectedFaceNormal || !selectedAxis) return;
 
@@ -278,7 +305,11 @@ export function createFaceStretchController({
         const localDeltaVec = worldDelta.applyQuaternion(invRotation);
         const axisScale = draggable.scale[selectedAxis] || 1;
         const outwardDir = selectedFaceLocalNormal[selectedAxis] > 0 ? 1 : -1;
-        const maxCollisionSpan = getCollisionMaxWorldSpan(axisScale, outwardDir);
+        const maxCollisionSpan = Math.min(
+            getCollisionMaxWorldSpan(axisScale, outwardDir),
+            getOuterMaxWorldSpan(axisScale, outwardDir)
+        );
+        const minContainSpan = getContainmentMinWorldSpan(axisScale, outwardDir);
 
         let snappedTargetCoord = null;
         if (snapStep > 0) {
@@ -290,7 +321,8 @@ export function createFaceStretchController({
                 const maxSnapped = Math.floor((maxCollisionSpan + 1e-4) / snapStep) * snapStep;
                 snappedWorldSpan = Math.min(snappedWorldSpan, maxSnapped);
             }
-            snappedWorldSpan = Math.max(minSize, snappedWorldSpan);
+            const minSnapped = Math.ceil((minContainSpan - 1e-4) / snapStep) * snapStep;
+            snappedWorldSpan = Math.max(minSize, minSnapped, snappedWorldSpan);
             snappedTargetCoord = selectedFaceOppositeCoord + outwardDir * (snappedWorldSpan / axisScale);
         }
 
@@ -388,11 +420,7 @@ export function createFaceStretchController({
         if (controls) controls.enabled = true;
 
         if (mouseVec) {
-            raycaster.setFromCamera(mouseVec, camera);
-            const found = raycaster.intersectObjects(scene.children, true);
-            const hit = found.find(
-                (h) => h.object.visible && h.object.userData.draggable && h.face
-            );
+            const hit = findBestHandleHit(mouseVec);
             if (hit) {
                 const info = getFaceInfo(hit.object, hit.face);
                 gripHelper.position.copy(info.worldCenter);
@@ -416,26 +444,33 @@ export function createFaceStretchController({
 
     function startDragging(hit, mouseVec) {
         draggable = hit.object;
-        ensureMultiMaterial(draggable);
 
-        selectedMaterialIndex =
-            hit.face.materialIndex !== undefined ? hit.face.materialIndex : null;
+        if (!draggable.userData.isSite) {
+            ensureMultiMaterial(draggable);
 
-        if (selectedMaterialIndex !== null && Array.isArray(draggable.material)) {
-            const mat = draggable.material[selectedMaterialIndex];
-            selectedElementColor = mat.color.getHex();
-            mat.color.set(selectionColor);
-            if (mat.emissive) {
-                selectedElementEmissive = mat.emissive.getHex();
-                mat.emissive.set(0x1d4ed8);
+            selectedMaterialIndex =
+                hit.face.materialIndex !== undefined ? hit.face.materialIndex : null;
+
+            if (selectedMaterialIndex !== null && Array.isArray(draggable.material)) {
+                const mat = draggable.material[selectedMaterialIndex];
+                selectedElementColor = mat.color.getHex();
+                mat.color.set(selectionColor);
+                if (mat.emissive) {
+                    selectedElementEmissive = mat.emissive.getHex();
+                    mat.emissive.set(0x1d4ed8);
+                }
+            } else if (draggable.material && draggable.material.color) {
+                selectedElementColor = draggable.material.color.getHex();
+                draggable.material.color.set(selectionColor);
+                if (draggable.material.emissive) {
+                    selectedElementEmissive = draggable.material.emissive.getHex();
+                    draggable.material.emissive.set(0x1d4ed8);
+                }
             }
-        } else if (draggable.material && draggable.material.color) {
-            selectedElementColor = draggable.material.color.getHex();
-            draggable.material.color.set(selectionColor);
-            if (draggable.material.emissive) {
-                selectedElementEmissive = draggable.material.emissive.getHex();
-                draggable.material.emissive.set(0x1d4ed8);
-            }
+        } else {
+            selectedMaterialIndex = null;
+            selectedElementColor = null;
+            selectedElementEmissive = null;
         }
 
         const info = getFaceInfo(draggable, hit.face);
@@ -486,13 +521,75 @@ export function createFaceStretchController({
         return true;
     }
 
-    function handlePointerDown(mouseVec) {
+    function isSolidFaceDraggable(hit) {
+        if (!hit || !hit.object.visible || !hit.object.userData.draggable || !hit.face) {
+            return false;
+        }
+        if (hit.object.userData.isSite) return false;
+        return true;
+    }
+
+    // Detect hover/click near any of the 4 border segment midpoints of the flat Site plane,
+    // regardless of camera angle.
+    function findSiteBorderHit(mouseVec) {
+        const siteMesh = scene.children.find(
+            (obj) => obj.visible && obj.userData && obj.userData.isSite && obj.userData.draggable
+        );
+        if (!siteMesh || !siteMesh.geometry) return null;
+
+        raycaster.setFromCamera(mouseVec, camera);
+        const sitePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -siteMesh.position.y);
+        const planeHit = new THREE.Vector3();
+        if (!raycaster.ray.intersectPlane(sitePlane, planeHit)) return null;
+
+        siteMesh.geometry.computeBoundingBox();
+        const b = siteMesh.geometry.boundingBox;
+        const minX = siteMesh.position.x + b.min.x * siteMesh.scale.x;
+        const maxX = siteMesh.position.x + b.max.x * siteMesh.scale.x;
+        const minZ = siteMesh.position.z + b.min.z * siteMesh.scale.z;
+        const maxZ = siteMesh.position.z + b.max.z * siteMesh.scale.z;
+        const midX = (minX + maxX) / 2;
+        const midZ = (minZ + maxZ) / 2;
+        const y = siteMesh.position.y;
+
+        const borders = [
+            { center: new THREE.Vector3(maxX, y, midZ), normal: new THREE.Vector3(1, 0, 0) },
+            { center: new THREE.Vector3(minX, y, midZ), normal: new THREE.Vector3(-1, 0, 0) },
+            { center: new THREE.Vector3(midX, y, maxZ), normal: new THREE.Vector3(0, 0, 1) },
+            { center: new THREE.Vector3(midX, y, minZ), normal: new THREE.Vector3(0, 0, -1) }
+        ];
+
+        const HOVER_RADIUS = 2.4;
+        let closest = null;
+        let closestDist = Infinity;
+        for (const border of borders) {
+            const dist = planeHit.distanceTo(border.center);
+            if (dist <= HOVER_RADIUS && dist < closestDist) {
+                closestDist = dist;
+                closest = border;
+            }
+        }
+
+        if (!closest) return null;
+
+        return {
+            object: siteMesh,
+            point: planeHit,
+            face: { normal: closest.normal, materialIndex: null }
+        };
+    }
+
+    function findBestHandleHit(mouseVec) {
         raycaster.setFromCamera(mouseVec, camera);
         const found = raycaster.intersectObjects(scene.children, true);
-        const hit = found.find(
-            (h) => h.object.visible && h.object.userData.draggable && h.face
-        );
+        const solidHit = found.find(isSolidFaceDraggable);
+        if (solidHit) return solidHit;
 
+        return findSiteBorderHit(mouseVec);
+    }
+
+    function handlePointerDown(mouseVec) {
+        const hit = findBestHandleHit(mouseVec);
         if (hit) {
             return startDragging(hit, mouseVec);
         }
@@ -505,11 +602,7 @@ export function createFaceStretchController({
             setCursor(getCursorForAxis(selectedAxis));
             resizeFace1(mouseVec);
         } else {
-            raycaster.setFromCamera(mouseVec, camera);
-            const found = raycaster.intersectObjects(scene.children, true);
-            const hit = found.find(
-                (h) => h.object.visible && h.object.userData.draggable && h.face
-            );
+            const hit = findBestHandleHit(mouseVec);
             if (hit) {
                 const info = getFaceInfo(hit.object, hit.face);
                 gripHelper.position.copy(info.worldCenter);
@@ -571,6 +664,7 @@ export function createFaceStretchController({
         handleMouseMove: handlePointerMove,
         handleMouseOut,
         isDragging,
+        getActiveMesh: () => draggable,
         dropDraggable,
         dispose
     };

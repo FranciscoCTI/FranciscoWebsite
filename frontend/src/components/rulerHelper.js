@@ -165,8 +165,8 @@ export function createRulerSystem(scene) {
         xTickLines.raycast = () => { };
         xGroundGroup.add(xTickLines);
 
-        // Axis tags at positive ends
-        const zTagTex = getCachedLabelTexture('Z (m)', { color: '#ffff00', bg: '#000000', fontSize: 38 });
+        // Axis tags at positive ends (AEC convention: horizontal Y, vertical Z)
+        const zTagTex = getCachedLabelTexture('Y (m)', { color: '#ffff00', bg: '#000000', fontSize: 38 });
         const zAxisTag = makeSpriteFromTexture(zTagTex, 160, 64, 0.032);
         zAxisTag.position.set(0, 0.15, snappedRange + Math.max(1, step * 0.5));
         zAxisTag.raycast = () => { };
@@ -225,7 +225,7 @@ export function createRulerSystem(scene) {
 
     buildHeightStaff(maxRulerHeight);
 
-    const heightTitleTex = getCachedLabelTexture('H (m)', {
+    const heightTitleTex = getCachedLabelTexture('Z (m)', {
         color: '#ffff00',
         bg: '#000000',
         fontSize: 36
