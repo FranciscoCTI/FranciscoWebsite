@@ -8,48 +8,130 @@ import {
     Select,
     Button
 } from '@chakra-ui/react';
+import { useUser } from '@clerk/clerk-react';
 import SimpleCubeViewer from '../components/SimpleCubeViewer';
+import { useHouseStore } from '../store/house';
+
+const DEFAULT_LEVELS = [
+    { id: 'level-1', name: 'LEVEL 1', elevation: 0, height: 4 },
+    { id: 'level-2', name: 'LEVEL 2', elevation: 4, height: 4 }
+];
+
+const DEFAULT_VOLUMES = [
+    {
+        id: 'vol-1',
+        levelId: 'level-1',
+        name: 'VOLUME 1',
+        materialType: 'stone',
+        use: 'living',
+        posX: 0,
+        posZ: 0,
+        baseY: 0,
+        maxX: 2,
+        maxY: 4,
+        width: 4,
+        height: 4,
+        depth: 4,
+        volume: 64,
+        baseArea: 16
+    }
+];
+
+const DEFAULT_SITE = {
+    id: 'site-1',
+    visible: true,
+    width: 24,
+    depth: 24,
+    area: 576,
+    posX: 0,
+    posZ: 0
+};
 
 const PrototypePage = () => {
-    const [levels, setLevels] = useState([
-        { id: 'level-1', name: 'LEVEL 1', elevation: 0, height: 4 },
-        { id: 'level-2', name: 'LEVEL 2', elevation: 4, height: 4 }
-    ]);
+    const { user, isLoaded } = useUser();
+    const activeUserId = user?.id || 'default-user';
+    const clerkUserName = isLoaded && user
+        ? (user.fullName || user.firstName || user.username || user.primaryEmailAddress?.emailAddress || null)
+        : null;
+    const { fetchHouses, saveHouse, loading, saving } = useHouseStore();
+    const hasLoadedFromDbRef = useRef(false);
+    const isHydratingRef = useRef(false);
+    const [saveStatus, setSaveStatus] = useState('IDLE');
+    const [levels, setLevels] = useState(DEFAULT_LEVELS);
     const levelsRef = useRef(levels);
     levelsRef.current = levels;
     const [selectedLevelId, setSelectedLevelId] = useState('level-1');
 
-    const [volumes, setVolumes] = useState([
-        {
-            id: 'vol-1',
-            levelId: 'level-1',
-            name: 'VOLUME 1',
-            materialType: 'stone',
-            use: 'living',
-            posX: 0,
-            posZ: 0,
-            baseY: 0,
-            maxX: 2,
-            maxY: 4,
-            width: 4,
-            height: 4,
-            depth: 4,
-            volume: 64,
-            baseArea: 16
-        }
-    ]);
+    const [volumes, setVolumes] = useState(DEFAULT_VOLUMES);
     const volumesRef = useRef(volumes);
     volumesRef.current = volumes;
     const [selectedId, setSelectedId] = useState('vol-1');
     const [moveMode, setMoveMode] = useState(false);
     const [activeTab, setActiveTab] = useState('house');
-    const [site, setSite] = useState({
-        id: 'site-1',
-        visible: true,
-        width: 24,
-        depth: 24,
-        area: 576
-    });
+    const [site, setSite] = useState(DEFAULT_SITE);
+
+    // Load saved house configuration for the signed-in Clerk user from MongoDB
+    useEffect(() => {
+        if (!isLoaded) return;
+        let active = true;
+        hasLoadedFromDbRef.current = false;
+
+        const loadHouse = async () => {
+            const res = await fetchHouses(activeUserId);
+            if (!active) return;
+            const doc = res?.datum?.[0];
+            isHydratingRef.current = true;
+            if (doc) {
+                if (Array.isArray(doc.levels) && doc.levels.length > 0) {
+                    setLevels(doc.levels);
+                    setSelectedLevelId(doc.levels[0].id);
+                } else {
+                    setLevels(DEFAULT_LEVELS);
+                    setSelectedLevelId('level-1');
+                }
+                if (Array.isArray(doc.volumes)) {
+                    setVolumes(doc.volumes);
+                    setSelectedId(doc.volumes[0]?.id || null);
+                } else {
+                    setVolumes(DEFAULT_VOLUMES);
+                    setSelectedId('vol-1');
+                }
+                setSite(doc.site ? { ...DEFAULT_SITE, ...doc.site } : DEFAULT_SITE);
+                setSaveStatus('SYNCED');
+            } else {
+                setLevels(DEFAULT_LEVELS);
+                setSelectedLevelId('level-1');
+                setVolumes(DEFAULT_VOLUMES);
+                setSelectedId('vol-1');
+                setSite(DEFAULT_SITE);
+                setSaveStatus('IDLE');
+            }
+            hasLoadedFromDbRef.current = true;
+        };
+        loadHouse();
+        return () => { active = false; };
+    }, [isLoaded, activeUserId, fetchHouses]);
+
+    // Auto-save full house configuration (levels, solids, site) to MongoDB
+    useEffect(() => {
+        if (!isLoaded || !hasLoadedFromDbRef.current) return;
+        if (isHydratingRef.current) {
+            isHydratingRef.current = false;
+            return;
+        }
+        setSaveStatus('UNSAVED');
+        const timer = setTimeout(async () => {
+            const res = await saveHouse({ userId: activeUserId, levels, volumes, site });
+            setSaveStatus(res?.success ? 'SYNCED' : 'ERROR');
+        }, 800);
+        return () => clearTimeout(timer);
+    }, [isLoaded, activeUserId, levels, volumes, site, saveHouse]);
+
+    const handleManualSave = async () => {
+        if (!isLoaded) return;
+        const res = await saveHouse({ userId: activeUserId, levels, volumes, site });
+        setSaveStatus(res?.success ? 'SYNCED' : 'ERROR');
+    };
 
     // Toggle Move Mode with the Space bar
     useEffect(() => {
@@ -104,7 +186,7 @@ const PrototypePage = () => {
         setSelectedId(null);
     };
 
-    // Add a new distinct volume on the currently selected level (inherits level height)
+    // Add a new distinct volume inside the Site bounds; if current level is full, place on the next floor up
     const handleAddVolume = () => {
         const nextNum = volumes.length > 0
             ? Math.max(...volumes.map((v) => {
@@ -115,41 +197,152 @@ const PrototypePage = () => {
 
         const newId = `vol-${nextNum}`;
 
-        // Compute safe X position with 4m clearance beyond the rightmost solid on the current level
-        let newPosX = 0;
-        if (levelVolumes.length > 0) {
+        const siteW = site.width || 24;
+        const siteD = site.depth || 24;
+        const siteCenterX = site.posX ?? 0;
+        const siteCenterZ = site.posZ ?? 0;
+        const siteBounds = {
+            minX: siteCenterX - siteW / 2,
+            maxX: siteCenterX + siteW / 2,
+            minZ: siteCenterZ - siteD / 2,
+            maxZ: siteCenterZ + siteD / 2,
+            centerX: siteCenterX,
+            centerZ: siteCenterZ
+        };
+
+        const solidW = Math.max(1, Math.min(4, Math.floor(siteW)));
+        const solidD = Math.max(1, Math.min(4, Math.floor(siteD)));
+        const halfW = solidW / 2;
+        const halfD = solidD / 2;
+
+        const findFreeSpotOnLevel = (lvlVols) => {
+            const minCx = Math.ceil(siteBounds.minX + halfW - 1e-4);
+            const maxCx = Math.floor(siteBounds.maxX - halfW + 1e-4);
+            const minCz = Math.ceil(siteBounds.minZ + halfD - 1e-4);
+            const maxCz = Math.floor(siteBounds.maxZ - halfD + 1e-4);
+            if (minCx > maxCx || minCz > maxCz) return null;
+
+            const clamp = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
+            const prefZ = clamp(Math.round(siteBounds.centerZ), minCz, maxCz);
+
+            if (lvlVols.length === 0) {
+                return {
+                    posX: clamp(Math.round(siteBounds.centerX), minCx, maxCx),
+                    posZ: prefZ
+                };
+            }
+
+            const fits = (cx, cz, pad) => {
+                const cMinX = cx - halfW - pad;
+                const cMaxX = cx + halfW + pad;
+                const cMinZ = cz - halfD - pad;
+                const cMaxZ = cz + halfD + pad;
+
+                for (const v of lvlVols) {
+                    const vw = v.width || 4;
+                    const vd = v.depth || 4;
+                    const vx = v.posX ?? 0;
+                    const vz = v.posZ ?? 0;
+                    const vMinX = vx - vw / 2;
+                    const vMaxX = vx + vw / 2;
+                    const vMinZ = vz - vd / 2;
+                    const vMaxZ = vz + vd / 2;
+
+                    const overlapsX = cMinX < vMaxX - 1e-4 && cMaxX > vMinX + 1e-4;
+                    const overlapsZ = cMinZ < vMaxZ - 1e-4 && cMaxZ > vMinZ + 1e-4;
+                    if (overlapsX && overlapsZ) return false;
+                }
+                return true;
+            };
+
+            // Try classic rightward placement with 4m clearance first if it stays inside the Site
             let maxRight = -Infinity;
-            levelVolumes.forEach((v) => {
+            lvlVols.forEach((v) => {
                 const rightEdge = v.maxX !== undefined ? v.maxX : (v.posX || 0) + (v.width || 4) / 2;
                 if (rightEdge > maxRight) maxRight = rightEdge;
             });
-            newPosX = Math.ceil(maxRight) + 4 + 2; // 4m gap + half of initial 4m cube width
+            const rightX = Math.ceil(maxRight) + 4 + halfW;
+            if (rightX >= minCx && rightX <= maxCx && fits(rightX, prefZ, 0)) {
+                return { posX: rightX, posZ: prefZ };
+            }
+
+            // Otherwise search 1m-snapped positions inside the Site, closest to Site center first
+            const candidates = [];
+            for (let cx = minCx; cx <= maxCx; cx++) {
+                for (let cz = minCz; cz <= maxCz; cz++) {
+                    const distSq = (cx - siteBounds.centerX) ** 2 + (cz - siteBounds.centerZ) ** 2;
+                    candidates.push({ cx, cz, distSq });
+                }
+            }
+            candidates.sort((a, b) => a.distSq - b.distSq);
+
+            for (const pad of [1, 0]) {
+                for (const c of candidates) {
+                    if (fits(c.cx, c.cz, pad)) {
+                        return { posX: c.cx, posZ: c.cz };
+                    }
+                }
+            }
+            return null;
+        };
+
+        const startIdx = Math.max(0, levels.findIndex((l) => l.id === selectedLevelId));
+        let targetLevel = null;
+        let spot = null;
+
+        for (let i = startIdx; i < levels.length; i++) {
+            const lvl = levels[i];
+            const lvlVols = volumes.filter((v) => v.levelId === lvl.id);
+            const candidateSpot = findFreeSpotOnLevel(lvlVols);
+            if (candidateSpot) {
+                targetLevel = lvl;
+                spot = candidateSpot;
+                break;
+            }
         }
 
-        const baseY = selectedLevel.elevation;
-        const levelHeight = selectedLevel.height || 4;
+        // If all existing levels from current upward are full, create a new floor up
+        if (!targetLevel) {
+            const nextLevelNum = levels.length + 1;
+            const newLevelId = `level-${nextLevelNum}`;
+            const nextElevation = highestLevel.elevation + highestLevel.height;
+            targetLevel = {
+                id: newLevelId,
+                name: `LEVEL ${nextLevelNum}`,
+                elevation: nextElevation,
+                height: 4
+            };
+            spot = findFreeSpotOnLevel([]);
+            setLevels((prev) => [...prev, targetLevel]);
+        }
+
+        if (!spot) return;
+
+        const baseY = targetLevel.elevation;
+        const levelHeight = targetLevel.height || 4;
         const materialOptions = ['stone', 'brick', 'wood', 'earth', 'steel'];
         const chosenMaterial = materialOptions[(nextNum - 1) % materialOptions.length];
 
         const newVol = {
             id: newId,
-            levelId: selectedLevelId,
+            levelId: targetLevel.id,
             name: `VOLUME ${nextNum}`,
             materialType: chosenMaterial,
             use: 'living',
-            posX: newPosX,
-            posZ: 0,
+            posX: spot.posX,
+            posZ: spot.posZ,
             baseY,
-            maxX: newPosX + 2,
+            maxX: spot.posX + halfW,
             maxY: baseY + levelHeight,
-            width: 4,
+            width: solidW,
             height: levelHeight,
-            depth: 4,
-            volume: 4 * levelHeight * 4,
-            baseArea: 16
+            depth: solidD,
+            volume: solidW * levelHeight * solidD,
+            baseArea: solidW * solidD
         };
 
         setVolumes((prev) => [...prev, newVol]);
+        setSelectedLevelId(targetLevel.id);
         setSelectedId(newId);
     };
 
@@ -273,12 +466,14 @@ const PrototypePage = () => {
         );
     };
 
-    const handleSiteUpdate = ({ width, depth, area }) => {
+    const handleSiteUpdate = ({ width, depth, area, posX, posZ }) => {
         setSite((prev) => ({
             ...prev,
             ...(width !== undefined ? { width } : {}),
             ...(depth !== undefined ? { depth } : {}),
-            ...(area !== undefined ? { area } : {})
+            ...(area !== undefined ? { area } : {}),
+            ...(posX !== undefined ? { posX } : {}),
+            ...(posZ !== undefined ? { posZ } : {})
         }));
     };
 
@@ -295,6 +490,22 @@ const PrototypePage = () => {
         >
             {/* 3D Viewer Canvas with Multi-Level, Multi-Volume & Site Support */}
             <Box flex="1" h="100%" position="relative" overflow="hidden" bg="black">
+                {isLoaded && (
+                    <Text
+                        position="absolute"
+                        top={3}
+                        left={4}
+                        zIndex={10}
+                        pointerEvents="none"
+                        fontFamily="monospace"
+                        fontSize="xs"
+                        letterSpacing="wider"
+                        color="yellow"
+                        opacity={0.7}
+                    >
+                        {clerkUserName ? `USER: ${clerkUserName.toUpperCase()}` : 'Sign in to save your work'}
+                    </Text>
+                )}
                 <SimpleCubeViewer
                     volumes={volumes}
                     site={site}
@@ -321,6 +532,32 @@ const PrototypePage = () => {
                 display="flex"
                 flexDirection="column"
             >
+                {/* MongoDB Persistence Status & Manual Save */}
+                <HStack justify="space-between" mb={3} flexShrink={0}>
+                    <Text
+                        fontSize="10px"
+                        color={saveStatus === 'ERROR' ? 'red.400' : saveStatus === 'SYNCED' ? 'green.300' : 'yellow'}
+                        letterSpacing="wider"
+                    >
+                        {loading ? 'DB: LOADING...' : saving ? 'DB: SAVING...' : `DB: ${saveStatus}`}
+                    </Text>
+                    <Button
+                        size="xs"
+                        borderRadius="none"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        bg="black"
+                        color="yellow"
+                        border="1px solid"
+                        borderColor="yellow"
+                        _hover={{ bg: 'yellow', color: 'black' }}
+                        isLoading={saving}
+                        onClick={handleManualSave}
+                    >
+                        SAVE
+                    </Button>
+                </HStack>
+
                 {/* Tab Switcher */}
                 <HStack spacing={0} mb={3} flexShrink={0}>
                     <Button

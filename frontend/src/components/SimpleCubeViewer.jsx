@@ -229,6 +229,52 @@ function syncMeshVerticalBounds(entry, targetBaseY, targetHeight, materialType) 
     return true;
 }
 
+function syncMeshHorizontalBounds(entry, targetPosX, targetPosZ, targetWidth, targetDepth, materialType) {
+    if (!entry || !entry.mesh) return false;
+    const mesh = entry.mesh;
+    mesh.geometry.computeBoundingBox();
+    const b = mesh.geometry.boundingBox;
+    const curMinX = mesh.position.x + b.min.x * mesh.scale.x;
+    const curMaxX = mesh.position.x + b.max.x * mesh.scale.x;
+    const curMinZ = mesh.position.z + b.min.z * mesh.scale.z;
+    const curMaxZ = mesh.position.z + b.max.z * mesh.scale.z;
+    const curWidth = curMaxX - curMinX;
+    const curDepth = curMaxZ - curMinZ;
+    const curPosX = (curMinX + curMaxX) / 2;
+    const curPosZ = (curMinZ + curMaxZ) / 2;
+
+    if (
+        Math.abs(curPosX - targetPosX) <= 1e-4 &&
+        Math.abs(curPosZ - targetPosZ) <= 1e-4 &&
+        Math.abs(curWidth - targetWidth) <= 1e-4 &&
+        Math.abs(curDepth - targetDepth) <= 1e-4
+    ) {
+        return false;
+    }
+
+    const midX = (b.min.x + b.max.x) / 2;
+    const midZ = (b.min.z + b.max.z) / 2;
+    const positions = mesh.geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+        positions.setX(i, positions.getX(i) >= midX ? 0.5 : -0.5);
+        positions.setZ(i, positions.getZ(i) >= midZ ? 0.5 : -0.5);
+    }
+    positions.needsUpdate = true;
+    mesh.scale.x = targetWidth;
+    mesh.scale.z = targetDepth;
+    mesh.position.x = targetPosX;
+    mesh.position.z = targetPosZ;
+    mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
+
+    entry.wireframe.geometry.dispose();
+    entry.wireframe.geometry = new THREE.EdgesGeometry(mesh.geometry);
+
+    const profile = getMaterialProfile(materialType || 'stone');
+    updateGeometryWorldUVs(mesh.geometry, mesh.scale, profile.unitSize);
+    return true;
+}
+
 const SimpleCubeViewer = ({
     volumes = [],
     site = null,
@@ -273,18 +319,59 @@ const SimpleCubeViewer = ({
     const onSiteUpdateRef = useRef(onSiteUpdate);
     onSiteUpdateRef.current = onSiteUpdate;
 
-    // Sync Site visibility toggle
+    // Sync Site visibility, size, and position
     useEffect(() => {
         const siteEntry = siteEntryRef.current;
         if (!siteEntry || !site) return;
-        siteEntry.mesh.visible = !!site.visible;
+        const mesh = siteEntry.mesh;
+        mesh.visible = !!site.visible;
         if (!site.visible && selectedIdRef.current === site.id) {
             onSelectRef.current?.(null);
         }
+
+        const activeDraggedMesh = faceControllerRef.current?.getActiveMesh?.();
+        if (mesh !== activeDraggedMesh) {
+            const targetW = site.width || 24;
+            const targetD = site.depth || 24;
+            const targetX = site.posX ?? 0;
+            const targetZ = site.posZ ?? 0;
+
+            mesh.geometry.computeBoundingBox();
+            const b = mesh.geometry.boundingBox;
+            const curW = (b.max.x - b.min.x) * mesh.scale.x;
+            const curD = (b.max.z - b.min.z) * mesh.scale.z;
+            const curX = mesh.position.x + ((b.min.x + b.max.x) / 2) * mesh.scale.x;
+            const curZ = mesh.position.z + ((b.min.z + b.max.z) / 2) * mesh.scale.z;
+
+            if (
+                Math.abs(curW - targetW) > 1e-4 ||
+                Math.abs(curD - targetD) > 1e-4 ||
+                Math.abs(curX - targetX) > 1e-4 ||
+                Math.abs(curZ - targetZ) > 1e-4
+            ) {
+                const midX = (b.min.x + b.max.x) / 2;
+                const midZ = (b.min.z + b.max.z) / 2;
+                const positions = mesh.geometry.attributes.position;
+                for (let i = 0; i < positions.count; i++) {
+                    positions.setX(i, positions.getX(i) >= midX ? 0.5 : -0.5);
+                    positions.setZ(i, positions.getZ(i) >= midZ ? 0.5 : -0.5);
+                }
+                positions.needsUpdate = true;
+                mesh.scale.set(targetW, 1, targetD);
+                mesh.position.set(targetX, -0.05, targetZ);
+                mesh.geometry.computeBoundingBox();
+                mesh.geometry.computeBoundingSphere();
+                siteEntry.wireframe.geometry.dispose();
+                siteEntry.wireframe.geometry = new THREE.EdgesGeometry(mesh.geometry);
+                updatePlaneWorldUVs(mesh.geometry, mesh.scale, getMaterialProfile('grass').unitSize);
+            }
+        }
+
         const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh);
-        if (siteEntry.mesh.visible) extentMeshes.push(siteEntry.mesh);
+        if (mesh.visible) extentMeshes.push(mesh);
         rulerSystemRef.current?.updateExtent(extentMeshes);
-    }, [site?.visible, site?.id]);
+        updateShadowBounds(dirLightRef.current, extentMeshes);
+    }, [site?.visible, site?.id, site?.width, site?.depth, site?.posX, site?.posZ]);
 
     // Move X/Z axis + numbers to the active level's base, and show subtle elevated grid when > 0
     useEffect(() => {
@@ -396,7 +483,7 @@ const SimpleCubeViewer = ({
         siteGeom.rotateX(-Math.PI / 2);
         const siteMesh = new THREE.Mesh(siteGeom, siteMat);
         siteMesh.scale.set(initSite.width || 24, 1, initSite.depth || 24);
-        siteMesh.position.set(0, -0.05, 0);
+        siteMesh.position.set(initSite.posX ?? 0, -0.05, initSite.posZ ?? 0);
         siteMesh.receiveShadow = true;
         siteMesh.visible = !!initSite.visible;
         siteMesh.userData.draggable = true;
@@ -480,6 +567,8 @@ const SimpleCubeViewer = ({
                 const mw = (box.max.x - box.min.x) * mesh.scale.x;
                 const mh = (box.max.y - box.min.y) * mesh.scale.y;
                 const md = (box.max.z - box.min.z) * mesh.scale.z;
+                const centerX = mesh.position.x + ((box.min.x + box.max.x) / 2) * mesh.scale.x;
+                const centerZ = mesh.position.z + ((box.min.z + box.max.z) / 2) * mesh.scale.z;
                 const maxX = mesh.position.x + box.max.x * mesh.scale.x;
                 const maxY = mesh.position.y + box.max.y * mesh.scale.y;
 
@@ -499,12 +588,14 @@ const SimpleCubeViewer = ({
                         selectionHighlightRef.current?.update(mesh, SITE_HIGHLIGHT_COLOR);
                     }
                     rulerSystemRef.current?.updateExtent(extentMeshes);
-                updateShadowBounds(dirLightRef.current, extentMeshes);
+                    updateShadowBounds(dirLightRef.current, extentMeshes);
                     updatePlaneWorldUVs(mesh.geometry, mesh.scale, getMaterialProfile('grass').unitSize);
                     onSiteUpdateRef.current?.({
                         width: mw,
                         depth: md,
-                        area: mw * md
+                        area: mw * md,
+                        posX: centerX,
+                        posZ: centerZ
                     });
                     return;
                 }
@@ -537,6 +628,8 @@ const SimpleCubeViewer = ({
                         width: mw,
                         height: mh,
                         depth: md,
+                        posX: centerX,
+                        posZ: centerZ,
                         maxX,
                         maxY,
                         volume: mw * mh * md,
@@ -985,12 +1078,20 @@ const SimpleCubeViewer = ({
                 updateGeometryWorldUVs(entry.mesh.geometry, entry.mesh.scale, profile.unitSize);
             }
 
-            // Keep sibling solids on the same level & upper-level solids synced in height/elevation
+            // Keep sibling solids on the same level, upper-level solids, and DB-hydrated bounds synced
             if (entry.mesh !== activeDraggedMesh) {
                 syncMeshVerticalBounds(
                     entry,
                     vol.baseY ?? 0,
                     vol.height || INIT_SIZE,
+                    vol.materialType
+                );
+                syncMeshHorizontalBounds(
+                    entry,
+                    vol.posX ?? 0,
+                    vol.posZ ?? 0,
+                    vol.width || INIT_SIZE,
+                    vol.depth || INIT_SIZE,
                     vol.materialType
                 );
             }
