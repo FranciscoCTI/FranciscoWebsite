@@ -36,7 +36,7 @@ export const getHouseById = async (req, res) => {
 };
 
 export const createHouse = async (req, res) => {
-    const { userId, name, levels, volumes, site } = req.body;
+    const { userId, name, location, levels, volumes, site } = req.body;
 
     if (!Array.isArray(levels) || !Array.isArray(volumes) || !site) {
         return res.status(400).json({
@@ -50,6 +50,7 @@ export const createHouse = async (req, res) => {
         const newHouse = new House({
             userId: userId || 'default-user',
             name: name || 'My House',
+            ...(location?.coordinates?.length === 2 ? { location } : {}),
             levels,
             volumes,
             site
@@ -73,10 +74,11 @@ export const updateHouse = async (req, res) => {
         return res.status(404).json({ success: false, message: 'Invalid house id' });
     }
 
-    const { userId, name, levels, volumes, site } = req.body;
+    const { userId, name, location, levels, volumes, site } = req.body;
     const updates = {};
     if (userId !== undefined) updates.userId = userId;
     if (name !== undefined) updates.name = name;
+    if (location !== undefined) updates.location = location;
     if (levels !== undefined) updates.levels = levels;
     if (volumes !== undefined) updates.volumes = volumes;
     if (site !== undefined) updates.site = site;

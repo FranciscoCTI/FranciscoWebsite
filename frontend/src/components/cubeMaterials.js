@@ -486,6 +486,69 @@ export function getTexturePair(type) {
 // ----------------------------------------------------
 
 export const MATERIAL_PROFILES = {
+    concrete: {
+        id: 'concrete',
+        textureId: 'stone',
+        label: 'CONCRETE',
+        unitSize: { x: 1.0, y: 1.0 },
+        roughness: 0.88,
+        metalness: 0.05,
+        bumpScale: 0.04
+    },
+    confined_masonry: {
+        id: 'confined_masonry',
+        textureId: 'brick',
+        label: 'CONFINED MASONRY',
+        unitSize: { x: 1.0, y: 1.0 },
+        roughness: 0.80,
+        metalness: 0.0,
+        bumpScale: 0.07
+    },
+    drywall: {
+        id: 'drywall',
+        textureId: 'stone',
+        label: 'DRYWALL',
+        unitSize: { x: 1.0, y: 1.0 },
+        roughness: 0.72,
+        metalness: 0.0,
+        bumpScale: 0.012
+    },
+    light_steel: {
+        id: 'light_steel',
+        textureId: 'steel',
+        label: 'LIGHTSTEEL',
+        unitSize: { x: 1.0, y: 1.0 },
+        roughness: 0.28,
+        metalness: 0.85,
+        bumpScale: 0.015
+    },
+    industrial_steel: {
+        id: 'industrial_steel',
+        textureId: 'steel',
+        label: 'INDUSTRIAL STEEL',
+        unitSize: { x: 1.0, y: 1.0 },
+        roughness: 0.18,
+        metalness: 0.94,
+        bumpScale: 0.015
+    },
+    traditional_brick: {
+        id: 'traditional_brick',
+        textureId: 'brick',
+        label: 'TRADITIONAL BRICK',
+        unitSize: { x: 1.0, y: 1.0 },
+        roughness: 0.84,
+        metalness: 0.0,
+        bumpScale: 0.07
+    },
+    rammed_earth: {
+        id: 'rammed_earth',
+        textureId: 'earth',
+        label: 'RAMMED EARTH',
+        unitSize: { x: 1.0, y: 1.0 },
+        roughness: 0.96,
+        metalness: 0.0,
+        bumpScale: 0.06
+    },
     stone: {
         id: 'stone',
         label: 'STONE',
@@ -543,7 +606,7 @@ export function getMaterialProfile(type) {
 
 export function createFaceMaterial(type = 'stone') {
     const profile = getMaterialProfile(type);
-    const { map, bumpMap } = getTexturePair(profile.id);
+    const { map, bumpMap } = getTexturePair(profile.textureId || profile.id);
 
     return new THREE.MeshStandardMaterial({
         color: 0xffffff, // Pure white base preserves 100% of the rich texture colors
@@ -558,7 +621,7 @@ export function createFaceMaterial(type = 'stone') {
 export function applyMaterialProfile(material, type = 'stone') {
     if (!material) return;
     const profile = getMaterialProfile(type);
-    const { map, bumpMap } = getTexturePair(profile.id);
+    const { map, bumpMap } = getTexturePair(profile.textureId || profile.id);
 
     material.color.set(0xffffff);
     material.roughness = profile.roughness;

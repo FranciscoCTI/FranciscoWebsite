@@ -55,6 +55,17 @@ const houseSchema = new mongoose.Schema(
             type: String,
             default: 'My House'
         },
+        location: {
+            type: {
+                type: String,
+                enum: ['Point'],
+                default: 'Point'
+            },
+            coordinates: {
+                type: [Number],
+                default: undefined
+            }
+        },
         levels: {
             type: [levelSchema],
             default: []

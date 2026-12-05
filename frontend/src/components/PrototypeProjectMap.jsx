@@ -1,0 +1,354 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GoogleMap, MarkerF, OverlayView, useJsApiLoader } from '@react-google-maps/api';
+import { Box, Button, Flex, HStack, Text, VStack, useColorMode } from '@chakra-ui/react';
+import { RegularMapStyle, NightMapStyle } from './MapStyles.js';
+import AECIcon from '../assets/Icons/AECIcon.png';
+
+const DEFAULT_CENTER = {
+    lat: -36.829550693894596,
+    lng: -73.03672092503368
+};
+
+const PrototypeProjectMap = ({
+    location = null,
+    houseName = 'MY HOUSE',
+    volumesCount = 0,
+    totalFootprint = 0,
+    houses = [],
+    selectedHouseId = null,
+    activeUserId = null,
+    isMasterUser = false,
+    clerkLabel = null,
+    saveStatus = 'IDLE',
+    loading = false,
+    saving = false,
+    onSelectHouse,
+    onLocationChange,
+    onOpenBuilder
+}) => {
+    const { colorMode } = useColorMode();
+    const { isLoaded } = useJsApiLoader({
+        id: 'google-map-script',
+        googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+    });
+
+    const [map, setMap] = useState(null);
+    const [showInfo, setShowInfo] = useState(true);
+    const hasInitialFitRef = useRef(false);
+
+    // Build list of renderable markers: all projects for master user, or single active project
+    const markers = useMemo(() => {
+        if (isMasterUser && houses.length > 0) {
+            return houses
+                .filter((h) => Array.isArray(h.location?.coordinates) && h.location.coordinates.length === 2)
+                .map((h) => {
+                    const isSelected = h._id === selectedHouseId;
+                    const vols = isSelected ? volumesCount : (Array.isArray(h.volumes) ? h.volumes.length : 0);
+                    const area = isSelected
+                        ? totalFootprint
+                        : (Array.isArray(h.volumes)
+                            ? h.volumes.reduce((sum, v) => sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0)), 0)
+                            : 0);
+                    return {
+                        id: h._id,
+                        house: h,
+                        name: isSelected ? houseName : (h.name || 'MY HOUSE'),
+                        position: isSelected && location
+                            ? location
+                            : { lat: h.location.coordinates[1], lng: h.location.coordinates[0] },
+                        volumesCount: vols,
+                        totalFootprint: area,
+                        ownerId: h.userId
+                    };
+                });
+        }
+        if (location) {
+            return [{
+                id: selectedHouseId || 'active-house',
+                house: null,
+                name: houseName,
+                position: location,
+                volumesCount,
+                totalFootprint,
+                ownerId: null
+            }];
+        }
+        return [];
+    }, [isMasterUser, houses, selectedHouseId, houseName, location, volumesCount, totalFootprint]);
+
+    const mapCenter = useMemo(() => location || markers[0]?.position || DEFAULT_CENTER, [location, markers]);
+
+    const onLoad = useCallback((mapInstance) => {
+        setMap(mapInstance);
+    }, []);
+
+    const onUnmount = useCallback(() => {
+        setMap(null);
+        hasInitialFitRef.current = false;
+    }, []);
+
+    // Center precisely on project (or fit all projects for master user on initial load)
+    useEffect(() => {
+        if (!map || hasInitialFitRef.current) return;
+        if (isMasterUser && markers.length > 1 && window.google?.maps?.LatLngBounds) {
+            const bounds = new window.google.maps.LatLngBounds();
+            markers.forEach((m) => bounds.extend(m.position));
+            map.fitBounds(bounds, 60);
+            hasInitialFitRef.current = true;
+            return;
+        }
+        if (location) {
+            map.panTo(location);
+            if ((map.getZoom() || 0) < 15) {
+                map.setZoom(16);
+            }
+            hasInitialFitRef.current = true;
+        }
+    }, [map, isMasterUser, markers, location]);
+
+    const handleMapClick = (e) => {
+        if (location || !e?.latLng) return;
+        const nextLoc = {
+            lat: e.latLng.lat(),
+            lng: e.latLng.lng()
+        };
+        onLocationChange?.(nextLoc, null);
+        setShowInfo(true);
+    };
+
+    const handleMarkerDragEnd = (e, markerItem) => {
+        if (!e?.latLng) return;
+        const nextLoc = {
+            lat: e.latLng.lat(),
+            lng: e.latLng.lng()
+        };
+        onLocationChange?.(nextLoc, markerItem.house);
+        setShowInfo(true);
+    };
+
+    const ownHouse = useMemo(() => {
+        if (!isMasterUser || !activeUserId) return null;
+        return houses.find((h) => h.userId === activeUserId) || null;
+    }, [isMasterUser, houses, activeUserId]);
+
+    const ownLocation = useMemo(() => {
+        if (!isMasterUser) return location;
+        if (ownHouse && ownHouse._id === selectedHouseId && location) return location;
+        if (Array.isArray(ownHouse?.location?.coordinates) && ownHouse.location.coordinates.length === 2) {
+            return { lat: ownHouse.location.coordinates[1], lng: ownHouse.location.coordinates[0] };
+        }
+        return null;
+    }, [isMasterUser, ownHouse, selectedHouseId, location]);
+
+    const handleCenterOnProject = () => {
+        if (!map || !ownLocation) return;
+        if (ownHouse && ownHouse._id !== selectedHouseId) {
+            onSelectHouse?.(ownHouse);
+        }
+        map.panTo(ownLocation);
+        map.setZoom(16);
+        setShowInfo(true);
+    };
+
+    const activeMarkerId = selectedHouseId || markers[0]?.id;
+
+    return (
+        <Box w="100%" h="calc(100vh - 120px)" minH="500px" position="relative" bg="black" fontFamily="monospace">
+            {isLoaded ? (
+                <GoogleMap
+                    mapContainerStyle={{ width: '100%', height: '100%' }}
+                    center={mapCenter}
+                    zoom={location ? 16 : 13}
+                    onLoad={onLoad}
+                    onUnmount={onUnmount}
+                    onClick={handleMapClick}
+                    options={{
+                        disableDoubleClickZoom: true,
+                        scrollwheel: true,
+                        streetViewControl: false,
+                        mapTypeControl: false,
+                        clickableIcons: false,
+                        disableDefaultUI: true,
+                        styles: colorMode === 'dark' ? NightMapStyle : RegularMapStyle
+                    }}
+                >
+                    {markers.map((m) => {
+                        const isActive = m.id === activeMarkerId;
+                        return (
+                            <MarkerF
+                                key={m.id}
+                                position={m.position}
+                                draggable={true}
+                                icon={{
+                                    url: AECIcon,
+                                    scaledSize: { width: isActive ? 46 : 38, height: isActive ? 46 : 38 }
+                                }}
+                                onClick={() => {
+                                    if (m.house) onSelectHouse?.(m.house);
+                                    setShowInfo(true);
+                                    if (map) {
+                                        map.panTo(m.position);
+                                    }
+                                }}
+                                onDragEnd={(e) => handleMarkerDragEnd(e, m)}
+                            >
+                                {showInfo && isActive && (
+                                    <OverlayView
+                                        position={m.position}
+                                        mapPaneName={OverlayView.OVERLAY_MOUSE_TARGET}
+                                    >
+                                        <Box
+                                            onClick={(e) => e.stopPropagation()}
+                                            transform="translate(-50%, -125%)"
+                                            bg="black"
+                                            border="2px solid"
+                                            borderColor="yellow"
+                                            p={3}
+                                            minW="230px"
+                                            fontFamily="monospace"
+                                            boxShadow="dark-lg"
+                                        >
+                                            <HStack justify="space-between" mb={1.5} spacing={2}>
+                                                <Text
+                                                    fontSize="xs"
+                                                    fontWeight="bold"
+                                                    color="yellow"
+                                                    letterSpacing="widest"
+                                                    isTruncated
+                                                >
+                                                    {(m.name || 'MY HOUSE').toUpperCase()}
+                                                </Text>
+                                                <Text
+                                                    fontSize="10px"
+                                                    color="yellow"
+                                                    cursor="pointer"
+                                                    flexShrink={0}
+                                                    onClick={() => setShowInfo(false)}
+                                                >
+                                                    [X]
+                                                </Text>
+                                            </HStack>
+                                            <VStack align="stretch" spacing={1} mb={2.5} fontSize="11px">
+                                                <Text color="green.400">
+                                                    {`LAT: ${m.position.lat.toFixed(6)}`}
+                                                </Text>
+                                                <Text color="green.400">
+                                                    {`LNG: ${m.position.lng.toFixed(6)}`}
+                                                </Text>
+                                                <Text color="whiteAlpha.800">
+                                                    {`SOLIDS: ${m.volumesCount} | AREA: ${m.totalFootprint.toFixed(2)} m²`}
+                                                </Text>
+                                                {isMasterUser && m.ownerId && (
+                                                    <Text fontSize="10px" color="whiteAlpha.600" isTruncated>
+                                                        {`OWNER: ${m.ownerId}`}
+                                                    </Text>
+                                                )}
+                                            </VStack>
+                                            <Button
+                                                w="100%"
+                                                size="xs"
+                                                borderRadius="none"
+                                                fontFamily="monospace"
+                                                fontWeight="bold"
+                                                letterSpacing="wider"
+                                                bg="yellow"
+                                                color="black"
+                                                _hover={{ bg: 'green.400', color: 'black' }}
+                                                onClick={() => {
+                                                    if (m.house) onSelectHouse?.(m.house);
+                                                    onOpenBuilder?.();
+                                                }}
+                                            >
+                                                OPEN 3D HOUSE
+                                            </Button>
+                                        </Box>
+                                    </OverlayView>
+                                )}
+                            </MarkerF>
+                        );
+                    })}
+                </GoogleMap>
+            ) : (
+                <Flex w="100%" h="100%" align="center" justify="center">
+                    <Text color="yellow" fontSize="sm" letterSpacing="widest">
+                        LOADING MAP...
+                    </Text>
+                </Flex>
+            )}
+
+            {/* Top-left Clerk User, DB Status & Go To House HUD */}
+            <VStack
+                position="absolute"
+                top={3}
+                left={4}
+                align="flex-start"
+                spacing={1}
+                zIndex={10}
+                pointerEvents="auto"
+                bg="blackAlpha.800"
+                border="1px solid"
+                borderColor="yellow"
+                px={3}
+                py={2}
+            >
+                {clerkLabel && (
+                    <Text fontSize="xs" letterSpacing="wider" color="yellow">
+                        {clerkLabel}
+                    </Text>
+                )}
+                {isMasterUser && (
+                    <Text fontSize="10px" letterSpacing="wider" color="green.400" fontWeight="bold">
+                        {`MASTER VIEW • ${houses.length} PROJECT${houses.length === 1 ? '' : 'S'}`}
+                    </Text>
+                )}
+                <Text
+                    fontSize="10px"
+                    letterSpacing="wider"
+                    color={saveStatus === 'ERROR' ? 'red.400' : saveStatus === 'SYNCED' ? 'green.300' : 'yellow'}
+                >
+                    {loading ? 'DB: LOADING...' : saving ? 'DB: SAVING...' : `DB: ${saveStatus}`}
+                </Text>
+                {ownLocation && (
+                    <Button
+                        size="xs"
+                        mt={1}
+                        w="100%"
+                        borderRadius="none"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        bg="black"
+                        color="yellow"
+                        border="1px solid"
+                        borderColor="yellow"
+                        _hover={{ bg: 'yellow', color: 'black' }}
+                        onClick={handleCenterOnProject}
+                    >
+                        GO TO YOUR HOUSE
+                    </Button>
+                )}
+            </VStack>
+
+            {/* Bottom-left prompt only when no project location is set yet */}
+            {!location && !isMasterUser && (
+                <HStack
+                    position="absolute"
+                    bottom={4}
+                    left={4}
+                    spacing={2}
+                    zIndex={10}
+                    bg="blackAlpha.800"
+                    border="1px solid"
+                    borderColor="yellow"
+                    p={2.5}
+                    flexWrap="wrap"
+                >
+                    <Text fontSize="11px" color="yellow" letterSpacing="wider">
+                        CLICK ANYWHERE ON THE MAP TO SET YOUR PROJECT LOCATION
+                    </Text>
+                </HStack>
+            )}
+        </Box>
+    );
+};
+
+export default PrototypeProjectMap;

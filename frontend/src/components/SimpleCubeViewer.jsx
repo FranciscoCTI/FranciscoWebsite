@@ -518,8 +518,8 @@ const SimpleCubeViewer = ({
             camera,
             renderer,
             controls,
-            snapStep: 1,
-            minSize: 1,
+            snapStep: 0.5,
+            minSize: 0.5,
             getObstacles: (activeMesh, axis) => {
                 // Site sits below ground and never collides with building solids;
                 // Vertical (Y) stretch modifies the entire level height and shifts upper levels.
@@ -755,8 +755,9 @@ const SimpleCubeViewer = ({
                     raycaster.setFromCamera(mouse, camera);
                     const planeHit = new THREE.Vector3();
                     if (raycaster.ray.intersectPlane(movePlane, planeHit)) {
-                        const targetX = moveDrag.startPosX + Math.round(planeHit.x - moveDrag.startHitPoint.x);
-                        const targetZ = moveDrag.startPosZ + Math.round(planeHit.z - moveDrag.startHitPoint.z);
+                        const snapHalf = (v) => Math.round(v * 2) / 2;
+                        const targetX = snapHalf(moveDrag.startPosX + (planeHit.x - moveDrag.startHitPoint.x));
+                        const targetZ = snapHalf(moveDrag.startPosZ + (planeHit.z - moveDrag.startHitPoint.z));
 
                         const obstacles = moveDrag.mesh.userData.isSite
                             ? []
@@ -782,17 +783,17 @@ const SimpleCubeViewer = ({
                         let curZ = moveDrag.mesh.position.z;
 
                         // Step 1m at a time on X and Z independently for collision-safe sliding
-                        const stepX = targetX > curX ? 1 : -1;
-                        while (Math.abs(targetX - curX) >= 0.5) {
-                            const nextX = curX + stepX;
+                        const stepX = targetX > curX ? 0.5 : -0.5;
+                        while (Math.abs(targetX - curX) >= 0.25) {
+                            const nextX = snapHalf(curX + stepX);
                             const testBox = getWorldBoxAt(moveDrag.mesh, nextX, curZ);
                             if (!isInsideSite(testBox) || obstacles.some((obs) => aabbOverlaps(testBox, obs))) break;
                             curX = nextX;
                         }
 
-                        const stepZ = targetZ > curZ ? 1 : -1;
-                        while (Math.abs(targetZ - curZ) >= 0.5) {
-                            const nextZ = curZ + stepZ;
+                        const stepZ = targetZ > curZ ? 0.5 : -0.5;
+                        while (Math.abs(targetZ - curZ) >= 0.25) {
+                            const nextZ = snapHalf(curZ + stepZ);
                             const testBox = getWorldBoxAt(moveDrag.mesh, curX, nextZ);
                             if (!isInsideSite(testBox) || obstacles.some((obs) => aabbOverlaps(testBox, obs))) break;
                             curZ = nextZ;
@@ -845,11 +846,13 @@ const SimpleCubeViewer = ({
                 if (!mesh.userData.isSite) {
                     mesh.geometry.computeBoundingBox();
                     const b = mesh.geometry.boundingBox;
+                    const centerX = mesh.position.x + ((b.min.x + b.max.x) / 2) * mesh.scale.x;
+                    const centerZ = mesh.position.z + ((b.min.z + b.max.z) / 2) * mesh.scale.z;
                     const maxX = mesh.position.x + b.max.x * mesh.scale.x;
                     onStatsRef.current?.({
                         id,
-                        posX: mesh.position.x,
-                        posZ: mesh.position.z,
+                        posX: centerX,
+                        posZ: centerZ,
                         maxX
                     });
                 }
