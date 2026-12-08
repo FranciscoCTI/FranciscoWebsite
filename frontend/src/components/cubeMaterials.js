@@ -449,6 +449,51 @@ function createGrassCanvases() {
     return { colorCanvas, bumpCanvas };
 }
 
+function createConcreteCanvases() {
+    const size = 512;
+    const colorCanvas = document.createElement('canvas');
+    colorCanvas.width = size;
+    colorCanvas.height = size;
+    const cCtx = colorCanvas.getContext('2d');
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = size;
+    bumpCanvas.height = size;
+    const bCtx = bumpCanvas.getContext('2d');
+
+    // Plain poured concrete base
+    cCtx.fillStyle = '#b4b6b8';
+    cCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+
+    // Subtle cement mottling patches
+    for (let i = 0; i < 180; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const rad = 18 + Math.random() * 45;
+        const grad = cCtx.createRadialGradient(x, y, 2, x, y, rad);
+        const shade = Math.random() > 0.5 ? 'rgba(220, 222, 225, 0.08)' : 'rgba(120, 124, 128, 0.08)';
+        grad.addColorStop(0, shade);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        cCtx.fillStyle = grad;
+        cCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+
+    // Fine sand/aggregate speckle & micro-pores
+    for (let i = 0; i < 8000; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const light = Math.random() > 0.5;
+        cCtx.fillStyle = light ? 'rgba(235, 237, 240, 0.16)' : 'rgba(85, 88, 92, 0.16)';
+        cCtx.fillRect(x, y, 1.5, 1.5);
+        bCtx.fillStyle = light ? 'rgba(180, 180, 180, 0.25)' : 'rgba(90, 90, 90, 0.25)';
+        bCtx.fillRect(x, y, 1.5, 1.5);
+    }
+
+    return { colorCanvas, bumpCanvas };
+}
+
 // ----------------------------------------------------
 // 2. TEXTURE RETRIEVAL & CACHING
 // ----------------------------------------------------
@@ -465,6 +510,7 @@ export function getTexturePair(type) {
     else if (key === 'earth') canvases = createEarthCanvases();
     else if (key === 'steel') canvases = createSteelCanvases();
     else if (key === 'grass') canvases = createGrassCanvases();
+    else if (key === 'concrete') canvases = createConcreteCanvases();
 
     if (!canvases) return { map: null, bumpMap: null };
 
@@ -488,7 +534,7 @@ export function getTexturePair(type) {
 export const MATERIAL_PROFILES = {
     concrete: {
         id: 'concrete',
-        textureId: 'stone',
+        textureId: 'concrete',
         label: 'CONCRETE',
         unitSize: { x: 1.0, y: 1.0 },
         roughness: 0.88,
@@ -497,21 +543,22 @@ export const MATERIAL_PROFILES = {
     },
     confined_masonry: {
         id: 'confined_masonry',
-        textureId: 'brick',
+        textureId: 'concrete',
         label: 'CONFINED MASONRY',
         unitSize: { x: 1.0, y: 1.0 },
-        roughness: 0.80,
-        metalness: 0.0,
-        bumpScale: 0.07
+        roughness: 0.88,
+        metalness: 0.05,
+        bumpScale: 0.04
     },
     drywall: {
         id: 'drywall',
-        textureId: 'stone',
+        textureId: null,
+        solidColor: 0xffffff,
         label: 'DRYWALL',
         unitSize: { x: 1.0, y: 1.0 },
-        roughness: 0.72,
+        roughness: 0.85,
         metalness: 0.0,
-        bumpScale: 0.012
+        bumpScale: 0.0
     },
     light_steel: {
         id: 'light_steel',
@@ -606,10 +653,13 @@ export function getMaterialProfile(type) {
 
 export function createFaceMaterial(type = 'stone') {
     const profile = getMaterialProfile(type);
-    const { map, bumpMap } = getTexturePair(profile.textureId || profile.id);
+    const isSolid = profile.solidColor !== undefined;
+    const { map, bumpMap } = isSolid
+        ? { map: null, bumpMap: null }
+        : getTexturePair(profile.textureId || profile.id);
 
     return new THREE.MeshStandardMaterial({
-        color: 0xffffff, // Pure white base preserves 100% of the rich texture colors
+        color: isSolid ? profile.solidColor : 0xffffff,
         roughness: profile.roughness,
         metalness: profile.metalness,
         map: map || null,
@@ -621,9 +671,12 @@ export function createFaceMaterial(type = 'stone') {
 export function applyMaterialProfile(material, type = 'stone') {
     if (!material) return;
     const profile = getMaterialProfile(type);
-    const { map, bumpMap } = getTexturePair(profile.textureId || profile.id);
+    const isSolid = profile.solidColor !== undefined;
+    const { map, bumpMap } = isSolid
+        ? { map: null, bumpMap: null }
+        : getTexturePair(profile.textureId || profile.id);
 
-    material.color.set(0xffffff);
+    material.color.set(isSolid ? profile.solidColor : 0xffffff);
     material.roughness = profile.roughness;
     material.metalness = profile.metalness;
     material.map = map || null;

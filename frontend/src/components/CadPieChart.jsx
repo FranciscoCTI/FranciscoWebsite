@@ -32,6 +32,7 @@ const CadPieChart = ({ items = [], size = 150 }) => {
 
     const nonZero = items
         .filter((item) => item.value > 0)
+        .sort((a, b) => b.value - a.value)
         .map((item) => {
             const entry = getColorForKey(item.key);
             return { ...item, color: entry.fill, textColor: entry.text };

@@ -7,7 +7,8 @@ import {
     Text,
     Select,
     Button,
-    Input
+    Input,
+    Checkbox
 } from '@chakra-ui/react';
 import { useUser } from '@clerk/clerk-react';
 import SimpleCubeViewer from '../components/SimpleCubeViewer';
@@ -16,8 +17,8 @@ import PrototypeProjectMap from '../components/PrototypeProjectMap';
 import { useHouseStore } from '../store/house';
 
 const DEFAULT_LEVELS = [
-    { id: 'level-1', name: 'LEVEL 1', elevation: 0, height: 4 },
-    { id: 'level-2', name: 'LEVEL 2', elevation: 4, height: 4 }
+    { id: 'level-1', name: 'LEVEL 1', elevation: 0, height: 4, visible: true },
+    { id: 'level-2', name: 'LEVEL 2', elevation: 4, height: 4, visible: true }
 ];
 
 const DEFAULT_VOLUMES = [
@@ -60,7 +61,7 @@ const CONSTRUCTION_OPTIONS = [
     { value: 'rammed_earth', label: 'RAMMED EARTH' }
 ];
 
-const USE_OPTIONS = ['living', 'dining', 'bedroom', 'office', 'bathroom', 'playroom', 'kitchen'];
+const USE_OPTIONS = ['living', 'dining', 'bedroom', 'office', 'bathroom', 'playroom', 'kitchen', 'circulation', 'storage'];
 
 const DEFAULT_SITE = {
     id: 'site-1',
@@ -69,7 +70,8 @@ const DEFAULT_SITE = {
     depth: 24,
     area: 576,
     posX: 0,
-    posZ: 0
+    posZ: 0,
+    frontSide: 'south'
 };
 
 const PrototypePage = () => {
@@ -173,6 +175,7 @@ const PrototypePage = () => {
             const targetUserId = currentHouse?.userId || activeUserId;
             const res = await saveHouse({
                 userId: targetUserId,
+                userName: currentHouse && currentHouse.userId !== activeUserId ? (currentHouse.userName || '') : (clerkUserName || ''),
                 name: houseName.trim() || 'My House',
                 levels,
                 volumes,
@@ -192,6 +195,7 @@ const PrototypePage = () => {
         const targetUserId = currentHouse?.userId || activeUserId;
         const res = await saveHouse({
             userId: targetUserId,
+            userName: currentHouse && currentHouse.userId !== activeUserId ? (currentHouse.userName || '') : (clerkUserName || ''),
             name: houseName.trim() || 'My House',
             levels,
             volumes,
@@ -259,12 +263,24 @@ const PrototypePage = () => {
             id: newLevelId,
             name: `LEVEL ${nextLevelNum}`,
             elevation: nextElevation,
-            height: 4
+            height: 4,
+            visible: true
         };
 
         setLevels((prev) => [...prev, newLevel]);
         setSelectedLevelId(newLevelId);
         setSelectedId(null);
+    };
+
+    const handleToggleLevelVisibility = (levelId) => {
+        const target = levels.find((l) => l.id === levelId);
+        const nextVisible = !(target?.visible !== false);
+        setLevels((prev) =>
+            prev.map((l) => (l.id === levelId ? { ...l, visible: nextVisible } : l))
+        );
+        if (!nextVisible && selectedVolume?.levelId === levelId) {
+            setSelectedId(null);
+        }
     };
 
     // Add a new distinct volume inside the Site bounds; if current level is full, place on the next floor up
@@ -392,7 +408,8 @@ const PrototypePage = () => {
                 id: newLevelId,
                 name: `LEVEL ${nextLevelNum}`,
                 elevation: nextElevation,
-                height: 4
+                height: 4,
+                visible: true
             };
             spot = findFreeSpotOnLevel([]);
             setLevels((prev) => [...prev, targetLevel]);
@@ -575,6 +592,7 @@ const PrototypePage = () => {
                 selectedHouseId={currentHouse?._id || null}
                 activeUserId={activeUserId}
                 isMasterUser={isMasterUser}
+                clerkUserName={clerkUserName}
                 clerkLabel={clerkLabel}
                 saveStatus={saveStatus}
                 loading={loading}
@@ -617,6 +635,7 @@ const PrototypePage = () => {
                 )}
                 <SimpleCubeViewer
                     volumes={volumes}
+                    levels={levels}
                     site={site}
                     selectedId={selectedId}
                     activeLevelElevation={selectedLevel.elevation}
@@ -792,6 +811,41 @@ const PrototypePage = () => {
                                     </option>
                                 ))}
                             </Select>
+                            <VStack spacing={1} align="stretch" mb={2.5} maxH="120px" overflowY="auto">
+                                {levels.map((lvl) => {
+                                    const isVis = lvl.visible !== false;
+                                    const isActive = lvl.id === selectedLevelId;
+                                    return (
+                                        <HStack
+                                            key={lvl.id}
+                                            justify="space-between"
+                                            px={2}
+                                            py={1}
+                                            bg={isActive ? 'whiteAlpha.100' : 'black'}
+                                            border="1px solid"
+                                            borderColor={isActive ? 'green.400' : 'whiteAlpha.200'}
+                                        >
+                                            <Text
+                                                fontSize="11px"
+                                                color={isVis ? (isActive ? 'green.400' : 'yellow') : 'whiteAlpha.400'}
+                                                letterSpacing="wider"
+                                                cursor="pointer"
+                                                onClick={() => handleSelectLevel(lvl.id)}
+                                                flex="1"
+                                            >
+                                                {lvl.name}
+                                            </Text>
+                                            <Checkbox
+                                                size="sm"
+                                                colorScheme="green"
+                                                borderColor="yellow"
+                                                isChecked={isVis}
+                                                onChange={() => handleToggleLevelVisibility(lvl.id)}
+                                            />
+                                        </HStack>
+                                    );
+                                })}
+                            </VStack>
                             <Button
                                 w="100%"
                                 size="xs"
@@ -1065,6 +1119,8 @@ const PrototypePage = () => {
                                 <option value="bathroom">BATHROOM</option>
                                 <option value="playroom">PLAYROOM</option>
                                 <option value="kitchen">KITCHEN</option>
+                                <option value="circulation">CIRCULATION</option>
+                                <option value="storage">STORAGE</option>
                             </Select>
                         </Box>
 
@@ -1198,6 +1254,48 @@ const PrototypePage = () => {
                             >
                                 {`${site.area.toFixed(2)} m²`}
                             </Text>
+                        </Box>
+
+                        {/* Front Side Selector (1m wood fence side vs 2m concrete walls on other 3 sides) */}
+                        <Box p={3} bg="black" border="1px solid" borderColor="yellow">
+                            <Text
+                                fontSize="xs"
+                                color="yellow"
+                                fontWeight="bold"
+                                letterSpacing="widest"
+                                mb={2}
+                            >
+                                FRONT SIDE (WOOD FENCE)
+                            </Text>
+                            <Flex wrap="wrap" gap={1.5}>
+                                {[
+                                    { key: 'south', label: 'SOUTH (+Z)' },
+                                    { key: 'north', label: 'NORTH (-Z)' },
+                                    { key: 'east', label: 'EAST (+X)' },
+                                    { key: 'west', label: 'WEST (-X)' }
+                                ].map((opt) => {
+                                    const isActive = (site.frontSide || 'south') === opt.key;
+                                    return (
+                                        <Button
+                                            key={opt.key}
+                                            flex="1 1 45%"
+                                            size="xs"
+                                            borderRadius="none"
+                                            fontFamily="monospace"
+                                            fontWeight="bold"
+                                            letterSpacing="wider"
+                                            bg={isActive ? 'yellow' : 'black'}
+                                            color={isActive ? 'black' : 'yellow'}
+                                            border="1px solid"
+                                            borderColor="yellow"
+                                            _hover={{ bg: isActive ? 'yellow' : 'gray.900' }}
+                                            onClick={() => setSite((prev) => ({ ...prev, frontSide: opt.key }))}
+                                        >
+                                            {opt.label}
+                                        </Button>
+                                    );
+                                })}
+                            </Flex>
                         </Box>
                     </VStack>
                 )}

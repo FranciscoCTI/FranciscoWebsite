@@ -275,8 +275,99 @@ function syncMeshHorizontalBounds(entry, targetPosX, targetPosZ, targetWidth, ta
     return true;
 }
 
+function clearGroupGeometries(group) {
+    while (group.children.length > 0) {
+        const child = group.children[0];
+        group.remove(child);
+        if (child.geometry) child.geometry.dispose();
+    }
+}
+
+// Build simple 2m precast concrete walls with posts @ 2m on 3 sides and a 1m wood fence on the front
+function rebuildSiteDivisions(siteEntry, frontSide = 'south') {
+    if (!siteEntry || !siteEntry.mesh || !siteEntry.divisions) return;
+    const { mesh: siteMesh, divisions } = siteEntry;
+    const { group, concreteMat, woodMat } = divisions;
+
+    clearGroupGeometries(group);
+    group.visible = !!siteMesh.visible;
+    if (!group.visible) return;
+
+    siteMesh.geometry.computeBoundingBox();
+    const b = siteMesh.geometry.boundingBox;
+    const minX = siteMesh.position.x + b.min.x * siteMesh.scale.x;
+    const maxX = siteMesh.position.x + b.max.x * siteMesh.scale.x;
+    const minZ = siteMesh.position.z + b.min.z * siteMesh.scale.z;
+    const maxZ = siteMesh.position.z + b.max.z * siteMesh.scale.z;
+    const baseY = siteMesh.position.y;
+    const spanX = Math.max(0.5, maxX - minX);
+    const spanZ = Math.max(0.5, maxZ - minZ);
+    const midX = (minX + maxX) / 2;
+    const midZ = (minZ + maxZ) / 2;
+
+    const addBox = (w, h, d, x, y, z, mat) => {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        box.position.set(x, y, z);
+        box.castShadow = true;
+        box.receiveShadow = true;
+        box.raycast = () => {};
+        group.add(box);
+    };
+
+    const getPostOffsets = (length) => {
+        const offsets = [];
+        for (let t = 0; t < length - 0.2; t += 2) {
+            offsets.push(t);
+        }
+        offsets.push(length);
+        return offsets;
+    };
+
+    const sides = [
+        { key: 'south', alongX: true, fixedCoord: maxZ, length: spanX, start: minX, mid: midX },
+        { key: 'north', alongX: true, fixedCoord: minZ, length: spanX, start: minX, mid: midX },
+        { key: 'east', alongX: false, fixedCoord: maxX, length: spanZ, start: minZ, mid: midZ },
+        { key: 'west', alongX: false, fixedCoord: minX, length: spanZ, start: minZ, mid: midZ }
+    ];
+
+    for (const side of sides) {
+        const isFront = side.key === frontSide;
+        const postOffsets = getPostOffsets(side.length);
+
+        if (isFront) {
+            // 1m height wood fence: 3 horizontal rails + wood posts @ 2m
+            const railHeights = [0.28, 0.58, 0.88];
+            for (const ry of railHeights) {
+                if (side.alongX) {
+                    addBox(side.length, 0.1, 0.06, side.mid, baseY + ry, side.fixedCoord, woodMat);
+                } else {
+                    addBox(0.06, 0.1, side.length, side.fixedCoord, baseY + ry, side.mid, woodMat);
+                }
+            }
+            for (const off of postOffsets) {
+                const px = side.alongX ? side.start + off : side.fixedCoord;
+                const pz = side.alongX ? side.fixedCoord : side.start + off;
+                addBox(0.12, 1.0, 0.12, px, baseY + 0.5, pz, woodMat);
+            }
+        } else {
+            // Precast concrete boundary wall (2m tall) with concrete posts @ 2m
+            if (side.alongX) {
+                addBox(side.length, 2.0, 0.12, side.mid, baseY + 1.0, side.fixedCoord, concreteMat);
+            } else {
+                addBox(0.12, 2.0, side.length, side.fixedCoord, baseY + 1.0, side.mid, concreteMat);
+            }
+            for (const off of postOffsets) {
+                const px = side.alongX ? side.start + off : side.fixedCoord;
+                const pz = side.alongX ? side.fixedCoord : side.start + off;
+                addBox(0.22, 2.15, 0.22, px, baseY + 1.075, pz, concreteMat);
+            }
+        }
+    }
+}
+
 const SimpleCubeViewer = ({
     volumes = [],
+    levels = [],
     site = null,
     selectedId = null,
     activeLevelElevation = 0,
@@ -367,11 +458,13 @@ const SimpleCubeViewer = ({
             }
         }
 
-        const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh);
+        rebuildSiteDivisions(siteEntry, site.frontSide || 'south');
+
+        const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh).filter((m) => m.visible);
         if (mesh.visible) extentMeshes.push(mesh);
         rulerSystemRef.current?.updateExtent(extentMeshes);
         updateShadowBounds(dirLightRef.current, extentMeshes);
-    }, [site?.visible, site?.id, site?.width, site?.depth, site?.posX, site?.posZ]);
+    }, [site?.visible, site?.id, site?.width, site?.depth, site?.posX, site?.posZ, site?.frontSide]);
 
     // Move X/Z axis + numbers to the active level's base, and show subtle elevated grid when > 0
     useEffect(() => {
@@ -497,12 +590,25 @@ const SimpleCubeViewer = ({
         const siteWireframe = new THREE.LineSegments(siteEdgesGeom, siteEdgesMat);
         siteMesh.add(siteWireframe);
         scene.add(siteMesh);
+        const divisionsGroup = new THREE.Group();
+        divisionsGroup.name = 'SITE_DIVISIONS';
+        divisionsGroup.raycast = () => {};
+        scene.add(divisionsGroup);
+        const divConcreteMat = createFaceMaterial('concrete');
+        const divWoodMat = createFaceMaterial('wood');
+
         siteEntryRef.current = {
             mesh: siteMesh,
             materials: siteMats,
             wireframe: siteWireframe,
-            edgesMat: siteEdgesMat
+            edgesMat: siteEdgesMat,
+            divisions: {
+                group: divisionsGroup,
+                concreteMat: divConcreteMat,
+                woodMat: divWoodMat
+            }
         };
+        rebuildSiteDivisions(siteEntryRef.current, initSite.frontSide || 'south');
 
         // 7b. Height & Z-Axis Ruler System & Volume Selection Highlight
         const rulerSystem = createRulerSystem(scene);
@@ -520,6 +626,7 @@ const SimpleCubeViewer = ({
             controls,
             snapStep: 0.5,
             minSize: 0.5,
+            canStretchMesh: (mesh) => mesh?.userData?.volumeId === selectedIdRef.current,
             getObstacles: (activeMesh, axis) => {
                 // Site sits below ground and never collides with building solids;
                 // Vertical (Y) stretch modifies the entire level height and shifts upper levels.
@@ -572,7 +679,7 @@ const SimpleCubeViewer = ({
                 const maxX = mesh.position.x + box.max.x * mesh.scale.x;
                 const maxY = mesh.position.y + box.max.y * mesh.scale.y;
 
-                const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh);
+                const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh).filter((m) => m.visible);
                 if (siteEntryRef.current?.mesh?.visible) {
                     extentMeshes.push(siteEntryRef.current.mesh);
                 }
@@ -583,6 +690,7 @@ const SimpleCubeViewer = ({
                     if (sEntry) {
                         sEntry.wireframe.geometry.dispose();
                         sEntry.wireframe.geometry = new THREE.EdgesGeometry(mesh.geometry);
+                        rebuildSiteDivisions(sEntry, siteRef.current?.frontSide || 'south');
                     }
                     if (id === selectedIdRef.current) {
                         selectionHighlightRef.current?.update(mesh, SITE_HIGHLIGHT_COLOR);
@@ -714,6 +822,7 @@ const SimpleCubeViewer = ({
                 const clickedLevelId = volumeHit.object.userData.levelId;
                 if (clickedId !== selectedIdRef.current) {
                     onSelectRef.current?.(clickedId, clickedLevelId);
+                    return;
                 }
 
                 // In Move Mode, grabbing a volume/site initiates lateral X/Z displacement
@@ -824,7 +933,7 @@ const SimpleCubeViewer = ({
 
                 raycaster.setFromCamera(mouse, camera);
                 const hits = raycaster.intersectObjects(getPickableMeshes(), false);
-                canvas.style.cursor = hits.length > 0 ? 'grab' : 'default';
+                canvas.style.cursor = hits.length > 0 ? (hits[0]?.object?.userData?.volumeId === selectedIdRef.current ? 'grab' : 'pointer') : 'default';
                 return;
             }
 
@@ -860,7 +969,7 @@ const SimpleCubeViewer = ({
                 if (getCanvasMouse(event, mouse)) {
                     raycaster.setFromCamera(mouse, camera);
                     const hits = raycaster.intersectObjects(getPickableMeshes(), false);
-                    canvas.style.cursor = hits.length > 0 ? 'grab' : 'default';
+                    canvas.style.cursor = hits.length > 0 ? (hits[0]?.object?.userData?.volumeId === selectedIdRef.current ? 'grab' : 'pointer') : 'default';
                 } else {
                     canvas.style.cursor = 'default';
                 }
@@ -958,6 +1067,12 @@ const SimpleCubeViewer = ({
 
             if (siteEntryRef.current) {
                 const s = siteEntryRef.current;
+                if (s.divisions) {
+                    clearGroupGeometries(s.divisions.group);
+                    s.divisions.concreteMat.dispose();
+                    s.divisions.woodMat.dispose();
+                    scene.remove(s.divisions.group);
+                }
                 s.mesh.geometry.dispose();
                 s.wireframe.geometry.dispose();
                 s.edgesMat.dispose();
@@ -1000,6 +1115,7 @@ const SimpleCubeViewer = ({
 
         const currentIds = new Set(Object.keys(meshMapRef.current));
         const nextIds = new Set(volumes.map((v) => v.id));
+        const levelVisibility = Object.fromEntries(levels.map((l) => [l.id, l.visible !== false]));
 
         // 1. Remove deleted volumes
         for (const id of currentIds) {
@@ -1033,6 +1149,7 @@ const SimpleCubeViewer = ({
 
             mesh.scale.set(w, h, d);
             mesh.position.set(vol.posX ?? 0, baseY + h / 2, vol.posZ ?? 0);
+            mesh.visible = levelVisibility[vol.levelId] !== false;
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             mesh.userData.draggable = true;
@@ -1074,6 +1191,8 @@ const SimpleCubeViewer = ({
             const entry = meshMapRef.current[vol.id];
             if (!entry) return;
 
+            entry.mesh.visible = levelVisibility[vol.levelId] !== false;
+
             if (entry.mesh.userData.materialType !== vol.materialType) {
                 entry.mesh.userData.materialType = vol.materialType;
                 const profile = getMaterialProfile(vol.materialType);
@@ -1101,13 +1220,13 @@ const SimpleCubeViewer = ({
         });
 
         // Extend X/Z ground rulers and directional shadow frustum to cover all volumes
-        const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh);
+        const extentMeshes = Object.values(meshMapRef.current).map((e) => e.mesh).filter((m) => m.visible);
         if (siteEntryRef.current?.mesh?.visible) {
             extentMeshes.push(siteEntryRef.current.mesh);
         }
         rulerSystemRef.current?.updateExtent(extentMeshes);
         updateShadowBounds(dirLightRef.current, extentMeshes);
-    }, [volumes]);
+    }, [volumes, levels]);
 
     // ----------------------------------------------------------------
     // EFFECT 3: Selection Highlight (Neon Green Shell + Outer Cage) & Ruler Target
@@ -1123,7 +1242,7 @@ const SimpleCubeViewer = ({
 
         // Position selection glow shell + outer cage + brackets & height ruler on the selected solid
         const selectedEntry = selectedId ? meshMapRef.current[selectedId] : null;
-        if (selectedEntry) {
+        if (selectedEntry && selectedEntry.mesh.visible) {
             selectionHighlightRef.current?.update(selectedEntry.mesh, SELECTED_HIGHLIGHT_COLOR);
             if (rulerSystemRef.current) {
                 rulerSystemRef.current.setHeightVisible(true);
@@ -1135,7 +1254,7 @@ const SimpleCubeViewer = ({
                 rulerSystemRef.current.setHeightVisible(false);
             }
         }
-    }, [selectedId, volumes]);
+    }, [selectedId, volumes, levels]);
 
     return (
         <Box

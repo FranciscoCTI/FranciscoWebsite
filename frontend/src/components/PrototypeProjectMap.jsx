@@ -1,8 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GoogleMap, MarkerF, OverlayView, useJsApiLoader } from '@react-google-maps/api';
-import { Box, Button, Flex, HStack, Text, VStack, useColorMode } from '@chakra-ui/react';
-import { RegularMapStyle, NightMapStyle } from './MapStyles.js';
-import AECIcon from '../assets/Icons/AECIcon.png';
+import { Box, Button, Flex, HStack, Text, VStack } from '@chakra-ui/react';
+import { PrototypeCadMapStyle } from './MapStyles.js';
+
+const createHouseMarkerIcon = (isActive) => {
+    const stroke = isActive ? '#4ade80' : '#060807';
+    const doorFill = '#060807';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><polygon points="20,4 36,18 32,18 32,35 8,35 8,18 4,18" fill="#facc15" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="miter"/><rect x="16" y="22" width="8" height="13" fill="${doorFill}"/></svg>`;
+    return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+};
 
 const DEFAULT_CENTER = {
     lat: -36.829550693894596,
@@ -18,6 +24,7 @@ const PrototypeProjectMap = ({
     selectedHouseId = null,
     activeUserId = null,
     isMasterUser = false,
+    clerkUserName = null,
     clerkLabel = null,
     saveStatus = 'IDLE',
     loading = false,
@@ -26,7 +33,6 @@ const PrototypeProjectMap = ({
     onLocationChange,
     onOpenBuilder
 }) => {
-    const { colorMode } = useColorMode();
     const { isLoaded } = useJsApiLoader({
         id: 'google-map-script',
         googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY
@@ -58,7 +64,8 @@ const PrototypeProjectMap = ({
                             : { lat: h.location.coordinates[1], lng: h.location.coordinates[0] },
                         volumesCount: vols,
                         totalFootprint: area,
-                        ownerId: h.userId
+                        ownerId: h.userId,
+                        ownerName: h.userName || (h.userId === activeUserId && clerkUserName ? clerkUserName : h.userId)
                     };
                 });
         }
@@ -70,7 +77,8 @@ const PrototypeProjectMap = ({
                 position: location,
                 volumesCount,
                 totalFootprint,
-                ownerId: null
+                ownerId: null,
+                ownerName: clerkUserName || null
             }];
         }
         return [];
@@ -169,7 +177,7 @@ const PrototypeProjectMap = ({
                         mapTypeControl: false,
                         clickableIcons: false,
                         disableDefaultUI: true,
-                        styles: colorMode === 'dark' ? NightMapStyle : RegularMapStyle
+                        styles: PrototypeCadMapStyle
                     }}
                 >
                     {markers.map((m) => {
@@ -180,8 +188,8 @@ const PrototypeProjectMap = ({
                                 position={m.position}
                                 draggable={true}
                                 icon={{
-                                    url: AECIcon,
-                                    scaledSize: { width: isActive ? 46 : 38, height: isActive ? 46 : 38 }
+                                    url: createHouseMarkerIcon(isActive),
+                                    scaledSize: { width: isActive ? 42 : 34, height: isActive ? 42 : 34 }
                                 }}
                                 onClick={() => {
                                     if (m.house) onSelectHouse?.(m.house);
@@ -238,9 +246,9 @@ const PrototypeProjectMap = ({
                                                 <Text color="whiteAlpha.800">
                                                     {`SOLIDS: ${m.volumesCount} | AREA: ${m.totalFootprint.toFixed(2)} m²`}
                                                 </Text>
-                                                {isMasterUser && m.ownerId && (
+                                                {isMasterUser && m.ownerName && (
                                                     <Text fontSize="10px" color="whiteAlpha.600" isTruncated>
-                                                        {`OWNER: ${m.ownerId}`}
+                                                        {`OWNER: ${m.ownerName}`}
                                                     </Text>
                                                 )}
                                             </VStack>
