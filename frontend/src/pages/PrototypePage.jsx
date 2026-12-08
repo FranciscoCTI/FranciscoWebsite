@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
     Box,
     Flex,
@@ -6,15 +6,19 @@ import {
     HStack,
     Text,
     Select,
-    Button
+    Button,
+    Input,
+    Checkbox
 } from '@chakra-ui/react';
 import { useUser } from '@clerk/clerk-react';
 import SimpleCubeViewer from '../components/SimpleCubeViewer';
+import CadPieChart from '../components/CadPieChart';
+import PrototypeProjectMap from '../components/PrototypeProjectMap';
 import { useHouseStore } from '../store/house';
 
 const DEFAULT_LEVELS = [
-    { id: 'level-1', name: 'LEVEL 1', elevation: 0, height: 4 },
-    { id: 'level-2', name: 'LEVEL 2', elevation: 4, height: 4 }
+    { id: 'level-1', name: 'LEVEL 1', elevation: 0, height: 4, visible: true },
+    { id: 'level-2', name: 'LEVEL 2', elevation: 4, height: 4, visible: true }
 ];
 
 const DEFAULT_VOLUMES = [
@@ -22,7 +26,7 @@ const DEFAULT_VOLUMES = [
         id: 'vol-1',
         levelId: 'level-1',
         name: 'VOLUME 1',
-        materialType: 'stone',
+        materialType: 'concrete',
         use: 'living',
         posX: 0,
         posZ: 0,
@@ -37,6 +41,28 @@ const DEFAULT_VOLUMES = [
     }
 ];
 
+const LEGACY_CONSTRUCTION_MAP = {
+    stone: 'concrete',
+    brick: 'traditional_brick',
+    wood: 'drywall',
+    earth: 'rammed_earth',
+    steel: 'industrial_steel'
+};
+
+const normalizeConstructionType = (type) => LEGACY_CONSTRUCTION_MAP[type] || type || 'concrete';
+
+const CONSTRUCTION_OPTIONS = [
+    { value: 'concrete', label: 'CONCRETE' },
+    { value: 'confined_masonry', label: 'CONFINED MASONRY' },
+    { value: 'drywall', label: 'DRYWALL' },
+    { value: 'light_steel', label: 'LIGHTSTEEL' },
+    { value: 'industrial_steel', label: 'INDUSTRIAL STEEL' },
+    { value: 'traditional_brick', label: 'TRADITIONAL BRICK' },
+    { value: 'rammed_earth', label: 'RAMMED EARTH' }
+];
+
+const USE_OPTIONS = ['living', 'dining', 'bedroom', 'office', 'bathroom', 'playroom', 'kitchen', 'circulation', 'storage'];
+
 const DEFAULT_SITE = {
     id: 'site-1',
     visible: true,
@@ -44,19 +70,25 @@ const DEFAULT_SITE = {
     depth: 24,
     area: 576,
     posX: 0,
-    posZ: 0
+    posZ: 0,
+    frontSide: 'south'
 };
 
 const PrototypePage = () => {
     const { user, isLoaded } = useUser();
     const activeUserId = user?.id || 'default-user';
+    const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase() || '';
+    const isMasterUser = isLoaded && userEmail === 'franciscofcch@gmail.com';
     const clerkUserName = isLoaded && user
         ? (user.fullName || user.firstName || user.username || user.primaryEmailAddress?.emailAddress || null)
         : null;
-    const { fetchHouses, saveHouse, loading, saving } = useHouseStore();
+    const { houses, currentHouse, setCurrentHouse, fetchHouses, saveHouse, loading, saving } = useHouseStore();
     const hasLoadedFromDbRef = useRef(false);
     const isHydratingRef = useRef(false);
     const [saveStatus, setSaveStatus] = useState('IDLE');
+    const [viewMode, setViewMode] = useState('map');
+    const [houseName, setHouseName] = useState('My House');
+    const [projectLocation, setProjectLocation] = useState(null);
     const [levels, setLevels] = useState(DEFAULT_LEVELS);
     const levelsRef = useRef(levels);
     levelsRef.current = levels;
@@ -70,49 +102,65 @@ const PrototypePage = () => {
     const [activeTab, setActiveTab] = useState('house');
     const [site, setSite] = useState(DEFAULT_SITE);
 
-    // Load saved house configuration for the signed-in Clerk user from MongoDB
+    const hydrateFromDoc = useCallback((doc) => {
+        isHydratingRef.current = true;
+        setCurrentHouse(doc || null);
+        if (doc) {
+            setHouseName(doc.name || 'My House');
+            if (Array.isArray(doc.levels) && doc.levels.length > 0) {
+                setLevels(doc.levels);
+                setSelectedLevelId(doc.levels[0].id);
+            } else {
+                setLevels(DEFAULT_LEVELS);
+                setSelectedLevelId('level-1');
+            }
+            if (Array.isArray(doc.volumes)) {
+                setVolumes(doc.volumes);
+                setSelectedId(doc.volumes[0]?.id || null);
+            } else {
+                setVolumes(DEFAULT_VOLUMES);
+                setSelectedId('vol-1');
+            }
+            setSite(doc.site ? { ...DEFAULT_SITE, ...doc.site } : DEFAULT_SITE);
+            if (Array.isArray(doc.location?.coordinates) && doc.location.coordinates.length === 2) {
+                setProjectLocation({ lat: doc.location.coordinates[1], lng: doc.location.coordinates[0] });
+            } else {
+                setProjectLocation(null);
+            }
+            setSaveStatus('SYNCED');
+        } else {
+            setHouseName('My House');
+            setLevels(DEFAULT_LEVELS);
+            setSelectedLevelId('level-1');
+            setVolumes(DEFAULT_VOLUMES);
+            setSelectedId('vol-1');
+            setSite(DEFAULT_SITE);
+            setProjectLocation(null);
+            setSaveStatus('IDLE');
+        }
+    }, [setCurrentHouse]);
+
+    // Load saved house configuration(s) from MongoDB (master user sees all projects)
     useEffect(() => {
         if (!isLoaded) return;
         let active = true;
         hasLoadedFromDbRef.current = false;
 
         const loadHouse = async () => {
-            const res = await fetchHouses(activeUserId);
+            const res = await fetchHouses(isMasterUser ? undefined : activeUserId);
             if (!active) return;
-            const doc = res?.datum?.[0];
-            isHydratingRef.current = true;
-            if (doc) {
-                if (Array.isArray(doc.levels) && doc.levels.length > 0) {
-                    setLevels(doc.levels);
-                    setSelectedLevelId(doc.levels[0].id);
-                } else {
-                    setLevels(DEFAULT_LEVELS);
-                    setSelectedLevelId('level-1');
-                }
-                if (Array.isArray(doc.volumes)) {
-                    setVolumes(doc.volumes);
-                    setSelectedId(doc.volumes[0]?.id || null);
-                } else {
-                    setVolumes(DEFAULT_VOLUMES);
-                    setSelectedId('vol-1');
-                }
-                setSite(doc.site ? { ...DEFAULT_SITE, ...doc.site } : DEFAULT_SITE);
-                setSaveStatus('SYNCED');
-            } else {
-                setLevels(DEFAULT_LEVELS);
-                setSelectedLevelId('level-1');
-                setVolumes(DEFAULT_VOLUMES);
-                setSelectedId('vol-1');
-                setSite(DEFAULT_SITE);
-                setSaveStatus('IDLE');
-            }
+            const list = res?.datum || [];
+            const doc = isMasterUser
+                ? (list.find((h) => h.userId === activeUserId) || list[0] || null)
+                : (list[0] || null);
+            hydrateFromDoc(doc);
             hasLoadedFromDbRef.current = true;
         };
         loadHouse();
         return () => { active = false; };
-    }, [isLoaded, activeUserId, fetchHouses]);
+    }, [isLoaded, activeUserId, isMasterUser, fetchHouses, hydrateFromDoc]);
 
-    // Auto-save full house configuration (levels, solids, site) to MongoDB
+    // Auto-save full house configuration (levels, solids, site, location) to MongoDB
     useEffect(() => {
         if (!isLoaded || !hasLoadedFromDbRef.current) return;
         if (isHydratingRef.current) {
@@ -121,16 +169,53 @@ const PrototypePage = () => {
         }
         setSaveStatus('UNSAVED');
         const timer = setTimeout(async () => {
-            const res = await saveHouse({ userId: activeUserId, levels, volumes, site });
+            const locationPayload = projectLocation
+                ? { location: { type: 'Point', coordinates: [projectLocation.lng, projectLocation.lat] } }
+                : {};
+            const targetUserId = currentHouse?.userId || activeUserId;
+            const res = await saveHouse({
+                userId: targetUserId,
+                userName: currentHouse && currentHouse.userId !== activeUserId ? (currentHouse.userName || '') : (clerkUserName || ''),
+                name: houseName.trim() || 'My House',
+                levels,
+                volumes,
+                site,
+                ...locationPayload
+            });
             setSaveStatus(res?.success ? 'SYNCED' : 'ERROR');
         }, 800);
         return () => clearTimeout(timer);
-    }, [isLoaded, activeUserId, levels, volumes, site, saveHouse]);
+    }, [isLoaded, activeUserId, currentHouse?.userId, houseName, levels, volumes, site, projectLocation, saveHouse]);
 
     const handleManualSave = async () => {
         if (!isLoaded) return;
-        const res = await saveHouse({ userId: activeUserId, levels, volumes, site });
+        const locationPayload = projectLocation
+            ? { location: { type: 'Point', coordinates: [projectLocation.lng, projectLocation.lat] } }
+            : {};
+        const targetUserId = currentHouse?.userId || activeUserId;
+        const res = await saveHouse({
+            userId: targetUserId,
+            userName: currentHouse && currentHouse.userId !== activeUserId ? (currentHouse.userName || '') : (clerkUserName || ''),
+            name: houseName.trim() || 'My House',
+            levels,
+            volumes,
+            site,
+            ...locationPayload
+        });
         setSaveStatus(res?.success ? 'SYNCED' : 'ERROR');
+    };
+
+    const handleSelectHouseOnMap = (doc) => {
+        if (!doc || doc._id === currentHouse?._id) return;
+        hydrateFromDoc(doc);
+    };
+
+    const handleMapLocationChange = (loc, targetHouse) => {
+        if (targetHouse && targetHouse._id !== currentHouse?._id) {
+            hydrateFromDoc(targetHouse);
+            isHydratingRef.current = false;
+        }
+        setProjectLocation(loc);
     };
 
     // Toggle Move Mode with the Space bar
@@ -178,12 +263,24 @@ const PrototypePage = () => {
             id: newLevelId,
             name: `LEVEL ${nextLevelNum}`,
             elevation: nextElevation,
-            height: 4
+            height: 4,
+            visible: true
         };
 
         setLevels((prev) => [...prev, newLevel]);
         setSelectedLevelId(newLevelId);
         setSelectedId(null);
+    };
+
+    const handleToggleLevelVisibility = (levelId) => {
+        const target = levels.find((l) => l.id === levelId);
+        const nextVisible = !(target?.visible !== false);
+        setLevels((prev) =>
+            prev.map((l) => (l.id === levelId ? { ...l, visible: nextVisible } : l))
+        );
+        if (!nextVisible && selectedVolume?.levelId === levelId) {
+            setSelectedId(null);
+        }
     };
 
     // Add a new distinct volume inside the Site bounds; if current level is full, place on the next floor up
@@ -210,24 +307,25 @@ const PrototypePage = () => {
             centerZ: siteCenterZ
         };
 
-        const solidW = Math.max(1, Math.min(4, Math.floor(siteW)));
-        const solidD = Math.max(1, Math.min(4, Math.floor(siteD)));
+        const snapHalf = (v) => Math.round(v * 2) / 2;
+        const solidW = Math.max(0.5, Math.min(4, Math.floor(siteW * 2) / 2));
+        const solidD = Math.max(0.5, Math.min(4, Math.floor(siteD * 2) / 2));
         const halfW = solidW / 2;
         const halfD = solidD / 2;
 
         const findFreeSpotOnLevel = (lvlVols) => {
-            const minCx = Math.ceil(siteBounds.minX + halfW - 1e-4);
-            const maxCx = Math.floor(siteBounds.maxX - halfW + 1e-4);
-            const minCz = Math.ceil(siteBounds.minZ + halfD - 1e-4);
-            const maxCz = Math.floor(siteBounds.maxZ - halfD + 1e-4);
+            const minCx = Math.ceil((siteBounds.minX + halfW - 1e-4) * 2) / 2;
+            const maxCx = Math.floor((siteBounds.maxX - halfW + 1e-4) * 2) / 2;
+            const minCz = Math.ceil((siteBounds.minZ + halfD - 1e-4) * 2) / 2;
+            const maxCz = Math.floor((siteBounds.maxZ - halfD + 1e-4) * 2) / 2;
             if (minCx > maxCx || minCz > maxCz) return null;
 
             const clamp = (val, lo, hi) => Math.max(lo, Math.min(hi, val));
-            const prefZ = clamp(Math.round(siteBounds.centerZ), minCz, maxCz);
+            const prefZ = clamp(snapHalf(siteBounds.centerZ), minCz, maxCz);
 
             if (lvlVols.length === 0) {
                 return {
-                    posX: clamp(Math.round(siteBounds.centerX), minCx, maxCx),
+                    posX: clamp(snapHalf(siteBounds.centerX), minCx, maxCx),
                     posZ: prefZ
                 };
             }
@@ -261,15 +359,15 @@ const PrototypePage = () => {
                 const rightEdge = v.maxX !== undefined ? v.maxX : (v.posX || 0) + (v.width || 4) / 2;
                 if (rightEdge > maxRight) maxRight = rightEdge;
             });
-            const rightX = Math.ceil(maxRight) + 4 + halfW;
+            const rightX = Math.ceil(maxRight * 2) / 2 + 4 + halfW;
             if (rightX >= minCx && rightX <= maxCx && fits(rightX, prefZ, 0)) {
                 return { posX: rightX, posZ: prefZ };
             }
 
             // Otherwise search 1m-snapped positions inside the Site, closest to Site center first
             const candidates = [];
-            for (let cx = minCx; cx <= maxCx; cx++) {
-                for (let cz = minCz; cz <= maxCz; cz++) {
+            for (let cx = minCx; cx <= maxCx + 1e-4; cx = snapHalf(cx + 0.5)) {
+                for (let cz = minCz; cz <= maxCz + 1e-4; cz = snapHalf(cz + 0.5)) {
                     const distSq = (cx - siteBounds.centerX) ** 2 + (cz - siteBounds.centerZ) ** 2;
                     candidates.push({ cx, cz, distSq });
                 }
@@ -310,7 +408,8 @@ const PrototypePage = () => {
                 id: newLevelId,
                 name: `LEVEL ${nextLevelNum}`,
                 elevation: nextElevation,
-                height: 4
+                height: 4,
+                visible: true
             };
             spot = findFreeSpotOnLevel([]);
             setLevels((prev) => [...prev, targetLevel]);
@@ -320,7 +419,7 @@ const PrototypePage = () => {
 
         const baseY = targetLevel.elevation;
         const levelHeight = targetLevel.height || 4;
-        const materialOptions = ['stone', 'brick', 'wood', 'earth', 'steel'];
+        const materialOptions = ['concrete', 'confined_masonry', 'drywall', 'light_steel', 'industrial_steel', 'traditional_brick', 'rammed_earth'];
         const chosenMaterial = materialOptions[(nextNum - 1) % materialOptions.length];
 
         const newVol = {
@@ -477,6 +576,34 @@ const PrototypePage = () => {
         }));
     };
 
+    const clerkLabel = isLoaded
+        ? (clerkUserName ? `USER: ${clerkUserName.toUpperCase()}` : 'Sign in to save your work')
+        : null;
+
+    if (viewMode === 'map') {
+        return (
+            <PrototypeProjectMap
+                location={projectLocation}
+                houseName={houseName}
+                onHouseNameChange={setHouseName}
+                volumesCount={volumes.length}
+                totalFootprint={totalFootprintSum}
+                houses={houses}
+                selectedHouseId={currentHouse?._id || null}
+                activeUserId={activeUserId}
+                isMasterUser={isMasterUser}
+                clerkUserName={clerkUserName}
+                clerkLabel={clerkLabel}
+                saveStatus={saveStatus}
+                loading={loading}
+                saving={saving}
+                onSelectHouse={handleSelectHouseOnMap}
+                onLocationChange={handleMapLocationChange}
+                onOpenBuilder={() => setViewMode('builder')}
+            />
+        );
+    }
+
     return (
         <Flex
             direction={{ base: 'column', md: 'row' }}
@@ -508,6 +635,7 @@ const PrototypePage = () => {
                 )}
                 <SimpleCubeViewer
                     volumes={volumes}
+                    levels={levels}
                     site={site}
                     selectedId={selectedId}
                     activeLevelElevation={selectedLevel.elevation}
@@ -532,6 +660,27 @@ const PrototypePage = () => {
                 display="flex"
                 flexDirection="column"
             >
+                {/* Back to Map Navigation */}
+                <Button
+                    w="100%"
+                    size="md"
+                    mb={3}
+                    flexShrink={0}
+                    borderRadius="none"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                    fontSize="sm"
+                    letterSpacing="widest"
+                    bg="black"
+                    color="yellow"
+                    border="1px solid"
+                    borderColor="yellow"
+                    _hover={{ bg: 'yellow', color: 'black' }}
+                    onClick={() => setViewMode('map')}
+                >
+                    ← BACK TO MAP
+                </Button>
+
                 {/* MongoDB Persistence Status & Manual Save */}
                 <HStack justify="space-between" mb={3} flexShrink={0}>
                     <Text
@@ -560,61 +709,66 @@ const PrototypePage = () => {
 
                 {/* Tab Switcher */}
                 <HStack spacing={0} mb={3} flexShrink={0}>
-                    <Button
-                        flex="1"
-                        size="sm"
-                        borderRadius="none"
-                        fontFamily="monospace"
-                        fontWeight="bold"
-                        letterSpacing="widest"
-                        bg={activeTab === 'house' ? 'yellow' : 'black'}
-                        color={activeTab === 'house' ? 'black' : 'yellow'}
-                        border="1px solid"
-                        borderColor="yellow"
-                        _hover={{ bg: activeTab === 'house' ? 'yellow' : 'gray.900' }}
-                        onClick={() => setActiveTab('house')}
-                    >
-                        HOUSE
-                    </Button>
-                    <Button
-                        flex="1"
-                        size="sm"
-                        borderRadius="none"
-                        fontFamily="monospace"
-                        fontWeight="bold"
-                        letterSpacing="widest"
-                        bg={activeTab === 'solid' ? 'yellow' : 'black'}
-                        color={activeTab === 'solid' ? 'black' : 'yellow'}
-                        border="1px solid"
-                        borderColor="yellow"
-                        borderLeft="none"
-                        _hover={{ bg: activeTab === 'solid' ? 'yellow' : 'gray.900' }}
-                        onClick={() => setActiveTab('solid')}
-                    >
-                        SOLID
-                    </Button>
-                    <Button
-                        flex="1"
-                        size="sm"
-                        borderRadius="none"
-                        fontFamily="monospace"
-                        fontWeight="bold"
-                        letterSpacing="widest"
-                        bg={activeTab === 'site' ? 'yellow' : 'black'}
-                        color={activeTab === 'site' ? 'black' : 'yellow'}
-                        border="1px solid"
-                        borderColor="yellow"
-                        borderLeft="none"
-                        _hover={{ bg: activeTab === 'site' ? 'yellow' : 'gray.900' }}
-                        onClick={() => setActiveTab('site')}
-                    >
-                        SITE
-                    </Button>
+                    {[
+                        { key: 'house', label: 'HOUSE' },
+                        { key: 'solid', label: 'SOLID' },
+                        { key: 'site', label: 'SITE' },
+                        { key: 'stats', label: 'STATS' }
+                    ].map((tab, idx) => (
+                        <Button
+                            key={tab.key}
+                            flex="1"
+                            size="xs"
+                            py={2}
+                            px={1}
+                            fontSize="10px"
+                            borderRadius="none"
+                            fontFamily="monospace"
+                            fontWeight="bold"
+                            letterSpacing="wider"
+                            bg={activeTab === tab.key ? 'yellow' : 'black'}
+                            color={activeTab === tab.key ? 'black' : 'yellow'}
+                            border="1px solid"
+                            borderColor="yellow"
+                            borderLeft={idx === 0 ? '1px solid' : 'none'}
+                            _hover={{ bg: activeTab === tab.key ? 'yellow' : 'gray.900' }}
+                            onClick={() => setActiveTab(tab.key)}
+                        >
+                            {tab.label}
+                        </Button>
+                    ))}
                 </HStack>
 
                 {/* HOUSE TAB */}
                 {activeTab === 'house' && (
-                    <VStack spacing={3} align="stretch" flex="1">
+                    <VStack spacing={3} align="stretch" flex="1" minH={0} overflowY="auto" pr={0.5}>
+                        {/* Project Name */}
+                        <Box p={3} bg="black" border="1px solid" borderColor="yellow">
+                            <Text
+                                fontSize="xs"
+                                color="yellow"
+                                fontWeight="bold"
+                                letterSpacing="widest"
+                                mb={1.5}
+                            >
+                                PROJECT NAME
+                            </Text>
+                            <Input
+                                size="sm"
+                                value={houseName}
+                                onChange={(e) => setHouseName(e.target.value)}
+                                placeholder="My House"
+                                bg="black"
+                                color="green.400"
+                                borderColor="yellow"
+                                focusBorderColor="green.400"
+                                borderRadius="none"
+                                fontFamily="monospace"
+                                fontWeight="bold"
+                                letterSpacing="wider"
+                                fontSize="xs"
+                            />
+                        </Box>
                         {/* Level Selector & Add Level Above Highest */}
                         <Box p={3} bg="black" border="1px solid" borderColor="yellow">
                             <Text
@@ -657,6 +811,41 @@ const PrototypePage = () => {
                                     </option>
                                 ))}
                             </Select>
+                            <VStack spacing={1} align="stretch" mb={2.5} maxH="120px" overflowY="auto">
+                                {levels.map((lvl) => {
+                                    const isVis = lvl.visible !== false;
+                                    const isActive = lvl.id === selectedLevelId;
+                                    return (
+                                        <HStack
+                                            key={lvl.id}
+                                            justify="space-between"
+                                            px={2}
+                                            py={1}
+                                            bg={isActive ? 'whiteAlpha.100' : 'black'}
+                                            border="1px solid"
+                                            borderColor={isActive ? 'green.400' : 'whiteAlpha.200'}
+                                        >
+                                            <Text
+                                                fontSize="11px"
+                                                color={isVis ? (isActive ? 'green.400' : 'yellow') : 'whiteAlpha.400'}
+                                                letterSpacing="wider"
+                                                cursor="pointer"
+                                                onClick={() => handleSelectLevel(lvl.id)}
+                                                flex="1"
+                                            >
+                                                {lvl.name}
+                                            </Text>
+                                            <Checkbox
+                                                size="sm"
+                                                colorScheme="green"
+                                                borderColor="yellow"
+                                                isChecked={isVis}
+                                                onChange={() => handleToggleLevelVisibility(lvl.id)}
+                                            />
+                                        </HStack>
+                                    );
+                                })}
+                            </VStack>
                             <Button
                                 w="100%"
                                 size="xs"
@@ -836,7 +1025,7 @@ const PrototypePage = () => {
 
                 {/* SOLID TAB */}
                 {activeTab === 'solid' && (
-                    <VStack spacing={3} align="stretch" flex="1">
+                    <VStack spacing={3} align="stretch" flex="1" minH={0} overflowY="auto" pr={0.5}>
                         {/* Material Selector for Selected Volume */}
                         <Box p={3} bg="black" border="1px solid" borderColor="yellow">
                             <Text
@@ -846,11 +1035,11 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={1.5}
                             >
-                                MATERIAL
+                                CONSTRUCTION TYPE
                             </Text>
                             <Select
                                 size="sm"
-                                value={selectedVolume ? selectedVolume.materialType : ''}
+                                value={selectedVolume ? normalizeConstructionType(selectedVolume.materialType) : ''}
                                 onChange={(e) => handleMaterialChange(e.target.value)}
                                 isDisabled={!selectedVolume}
                                 bg="black"
@@ -873,11 +1062,17 @@ const PrototypePage = () => {
                                     }
                                 }}
                             >
-                                <option value="stone">STONE</option>
-                                <option value="brick">BRICK</option>
-                                <option value="wood">WOOD</option>
-                                <option value="earth">EARTH</option>
-                                <option value="steel">STEEL</option>
+                                <option value="concrete">CONCRETE</option>
+                                <option value="confined_masonry">CONFINED MASONRY</option>
+                                <option value="drywall">DRYWALL</option>
+                                <option value="light_steel">LIGHTSTEEL</option>
+                                <option value="industrial_steel">INDUSTRIAL STEEL</option>
+                                <option value="traditional_brick">TRADITIONAL BRICK</option>
+                                <option value="rammed_earth">RAMMED EARTH</option>
+
+
+
+
                             </Select>
                         </Box>
 
@@ -924,6 +1119,8 @@ const PrototypePage = () => {
                                 <option value="bathroom">BATHROOM</option>
                                 <option value="playroom">PLAYROOM</option>
                                 <option value="kitchen">KITCHEN</option>
+                                <option value="circulation">CIRCULATION</option>
+                                <option value="storage">STORAGE</option>
                             </Select>
                         </Box>
 
@@ -983,7 +1180,7 @@ const PrototypePage = () => {
 
                 {/* SITE TAB */}
                 {activeTab === 'site' && (
-                    <VStack spacing={3} align="stretch" flex="1">
+                    <VStack spacing={3} align="stretch" flex="1" minH={0} overflowY="auto" pr={0.5}>
                         {/* Show / Hide Site Toggle */}
                         <Box p={3} bg="black" border="1px solid" borderColor="yellow">
                             <Button
@@ -1057,6 +1254,142 @@ const PrototypePage = () => {
                             >
                                 {`${site.area.toFixed(2)} m²`}
                             </Text>
+                        </Box>
+
+                        {/* Front Side Selector (1m wood fence side vs 2m concrete walls on other 3 sides) */}
+                        <Box p={3} bg="black" border="1px solid" borderColor="yellow">
+                            <Text
+                                fontSize="xs"
+                                color="yellow"
+                                fontWeight="bold"
+                                letterSpacing="widest"
+                                mb={2}
+                            >
+                                FRONT SIDE (WOOD FENCE)
+                            </Text>
+                            <Flex wrap="wrap" gap={1.5}>
+                                {[
+                                    { key: 'south', label: 'SOUTH (+Z)' },
+                                    { key: 'north', label: 'NORTH (-Z)' },
+                                    { key: 'east', label: 'EAST (+X)' },
+                                    { key: 'west', label: 'WEST (-X)' }
+                                ].map((opt) => {
+                                    const isActive = (site.frontSide || 'south') === opt.key;
+                                    return (
+                                        <Button
+                                            key={opt.key}
+                                            flex="1 1 45%"
+                                            size="xs"
+                                            borderRadius="none"
+                                            fontFamily="monospace"
+                                            fontWeight="bold"
+                                            letterSpacing="wider"
+                                            bg={isActive ? 'yellow' : 'black'}
+                                            color={isActive ? 'black' : 'yellow'}
+                                            border="1px solid"
+                                            borderColor="yellow"
+                                            _hover={{ bg: isActive ? 'yellow' : 'gray.900' }}
+                                            onClick={() => setSite((prev) => ({ ...prev, frontSide: opt.key }))}
+                                        >
+                                            {opt.label}
+                                        </Button>
+                                    );
+                                })}
+                            </Flex>
+                        </Box>
+                    </VStack>
+                )}
+                {/* STATS TAB */}
+                {activeTab === 'stats' && (
+                    <VStack spacing={3} align="stretch" flex="1" overflowY="auto" pr={0.5}>
+                        {/* Overall Footprint Area */}
+                        <Box p={3} bg="black" border="1px solid" borderColor="yellow">
+                            <Text
+                                fontSize="xs"
+                                color="yellow"
+                                fontWeight="bold"
+                                letterSpacing="widest"
+                                mb={0.5}
+                            >
+                                TOTAL FOOTPRINT
+                            </Text>
+                            <Text
+                                fontSize="xl"
+                                fontWeight="bold"
+                                color="green.400"
+                                letterSpacing="wider"
+                            >
+                                {`${totalFootprintSum.toFixed(2)} m²`}
+                            </Text>
+                        </Box>
+
+                        {/* Footprint Area by Use */}
+                        <Box p={3} bg="black" border="1px solid" borderColor="yellow">
+                            <Text
+                                fontSize="xs"
+                                color="yellow"
+                                fontWeight="bold"
+                                letterSpacing="widest"
+                                mb={2}
+                            >
+                                FOOTPRINT BY USE
+                            </Text>
+                            <CadPieChart
+                                items={USE_OPTIONS.map((useKey) => ({
+                                    key: useKey,
+                                    label: useKey.toUpperCase(),
+                                    value: volumes.reduce((sum, v) => {
+                                        if ((v.use || 'living') !== useKey) return sum;
+                                        return sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0));
+                                    }, 0)
+                                }))}
+                            />
+                        </Box>
+
+                        {/* Footprint Area by Level */}
+                        <Box p={3} bg="black" border="1px solid" borderColor="yellow">
+                            <Text
+                                fontSize="xs"
+                                color="yellow"
+                                fontWeight="bold"
+                                letterSpacing="widest"
+                                mb={2}
+                            >
+                                FOOTPRINT BY LEVEL
+                            </Text>
+                            <CadPieChart
+                                items={levels.map((lvl) => ({
+                                    key: lvl.id,
+                                    label: lvl.name,
+                                    value: volumes.reduce((sum, v) => {
+                                        if (v.levelId !== lvl.id) return sum;
+                                        return sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0));
+                                    }, 0)
+                                }))}
+                            />
+                        </Box>
+
+                        {/* Footprint Area by Construction Type */}
+                        <Box p={3} bg="black" border="1px solid" borderColor="yellow">
+                            <Text
+                                fontSize="xs"
+                                color="yellow"
+                                fontWeight="bold"
+                                letterSpacing="widest"
+                                mb={2}
+                            >
+                                FOOTPRINT BY CONSTRUCTION TYPE
+                            </Text>
+                            <CadPieChart
+                                items={CONSTRUCTION_OPTIONS.map((opt) => ({
+                                    key: opt.value,
+                                    label: opt.label,
+                                    value: volumes.reduce((sum, v) => {
+                                        if (normalizeConstructionType(v.materialType) !== opt.value) return sum;
+                                        return sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0));
+                                    }, 0)
+                                }))}
+                            />
                         </Box>
                     </VStack>
                 )}

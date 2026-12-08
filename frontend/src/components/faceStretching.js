@@ -166,7 +166,8 @@ export function createFaceStretchController({
     minSize = 0.1,
     getObstacles = null,
     getContainmentBounds = null,
-    getOuterBounds = null
+    getOuterBounds = null,
+    canStretchMesh = null
 }) {
     const selectionColor = 0x2563eb;
     const gripHelper = createGripHelper(scene);
@@ -526,6 +527,7 @@ export function createFaceStretchController({
             return false;
         }
         if (hit.object.userData.isSite) return false;
+        if (canStretchMesh && !canStretchMesh(hit.object)) return false;
         return true;
     }
 

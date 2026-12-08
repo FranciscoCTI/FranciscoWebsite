@@ -5,7 +5,8 @@ const levelSchema = new mongoose.Schema(
         id: { type: String, required: true },
         name: { type: String, required: true },
         elevation: { type: Number, required: true, default: 0 },
-        height: { type: Number, required: true, default: 4 }
+        height: { type: Number, required: true, default: 4 },
+        visible: { type: Boolean, default: true }
     },
     { _id: false }
 );
@@ -19,6 +20,7 @@ const volumeSchema = new mongoose.Schema(
         use: { type: String, default: 'living' },
         posX: { type: Number, default: 0 },
         posZ: { type: Number, default: 0 },
+        frontSide: { type: String, default: 'south' },
         baseY: { type: Number, default: 0 },
         maxX: { type: Number, default: 2 },
         maxY: { type: Number, default: 4 },
@@ -39,7 +41,8 @@ const siteSchema = new mongoose.Schema(
         depth: { type: Number, default: 24 },
         area: { type: Number, default: 576 },
         posX: { type: Number, default: 0 },
-        posZ: { type: Number, default: 0 }
+        posZ: { type: Number, default: 0 },
+        frontSide: { type: String, default: 'south' }
     },
     { _id: false }
 );
@@ -51,9 +54,24 @@ const houseSchema = new mongoose.Schema(
             default: 'default-user',
             index: true
         },
+        userName: {
+            type: String,
+            default: ''
+        },
         name: {
             type: String,
             default: 'My House'
+        },
+        location: {
+            type: {
+                type: String,
+                enum: ['Point'],
+                default: 'Point'
+            },
+            coordinates: {
+                type: [Number],
+                default: undefined
+            }
         },
         levels: {
             type: [levelSchema],

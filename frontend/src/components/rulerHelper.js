@@ -231,6 +231,9 @@ export function createRulerSystem(scene) {
         fontSize: 36
     });
     const heightTitleTag = makeSpriteFromTexture(heightTitleTex, 160, 64, 0.032);
+    heightTitleTag.material.depthTest = false;
+    heightTitleTag.material.depthWrite = false;
+    heightTitleTag.renderOrder = 9998;
     heightTitleTag.position.set(0, currentMaxHeight + 0.6, 0);
     heightGroup.add(heightTitleTag);
 
@@ -263,11 +266,13 @@ export function createRulerSystem(scene) {
         new THREE.SpriteMaterial({
             map: liveReadoutTexture,
             transparent: true,
-            depthTest: true,
+            depthTest: false,
+            depthWrite: false,
             sizeAttenuation: false
         })
     );
     liveReadoutSprite.scale.set(0.034 * (192 / 64), 0.034, 1);
+    liveReadoutSprite.renderOrder = 9998;
     heightGroup.add(liveReadoutSprite);
 
     group.add(heightGroup);
