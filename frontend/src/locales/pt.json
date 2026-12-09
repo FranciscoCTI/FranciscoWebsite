@@ -1,0 +1,98 @@
+{
+  "user": {
+    "prefix": "USUÁRIO",
+    "signInPrompt": "Entre para salvar seu trabalho"
+  },
+  "db": {
+    "loading": "BD: CARREGANDO...",
+    "saving": "BD: SALVANDO...",
+    "idle": "BD: INATIVO",
+    "unsaved": "BD: NÃO SALVO",
+    "synced": "BD: SINCRONIZADO",
+    "error": "BD: ERRO",
+    "save": "SALVAR"
+  },
+  "map": {
+    "loading": "CARREGANDO MAPA...",
+    "masterView_one": "VISÃO MESTRE • {{count}} PROJETO",
+    "masterView_other": "VISÃO MESTRE • {{count}} PROJETOS",
+    "goToHouse": "IR PARA SUA CASA",
+    "clickToSet": "CLIQUE NO MAPA PARA DEFINIR A LOCALIZAÇÃO DO PROJETO",
+    "openBuilder": "ABRIR CASA 3D",
+    "solidsArea": "SÓLIDOS: {{count}} | ÁREA: {{area}} m²",
+    "owner": "PROPRIETÁRIO: {{name}}",
+    "lat": "LAT: {{val}}",
+    "lng": "LNG: {{val}}"
+  },
+  "nav": {
+    "backToMap": "← VOLTAR AO MAPA"
+  },
+  "tabs": {
+    "house": "CASA",
+    "solid": "SÓLIDO",
+    "site": "TERRENO",
+    "stats": "ESTAT."
+  },
+  "house": {
+    "projectName": "NOME DO PROJETO",
+    "level": "NÍVEL",
+    "addLevel": "+ ADICIONAR NÍVEL",
+    "volumes": "VOLUMES ({{count}})",
+    "noVolumes": "Sem volumes neste nível.",
+    "addSolid": "+ ADICIONAR SÓLIDO",
+    "modeLabel": "MODO: {{mode}} (ESPAÇO)",
+    "modeMove": "MOVER",
+    "modeStretch": "ESTICAR",
+    "totalVolume": "VOLUME TOTAL",
+    "totalFootprint": "ÁREA TOTAL"
+  },
+  "solid": {
+    "selected": "SELECIONADO: {{name}}",
+    "none": "NENHUM SELECIONADO",
+    "delete": "EXCLUIR SÓLIDO",
+    "constructionType": "TIPO DE CONSTRUÇÃO",
+    "use": "USO",
+    "selectedVolume": "VOLUME SELECIONADO",
+    "selectedFootprint": "ÁREA SELECIONADA",
+    "construction": {
+      "concrete": "CONCRETO",
+      "confined_masonry": "ALVENARIA CONFINADA",
+      "drywall": "DRYWALL",
+      "light_steel": "STEEL FRAME",
+      "industrial_steel": "AÇO INDUSTRIAL",
+      "traditional_brick": "TIJOLO TRADICIONAL",
+      "rammed_earth": "TAIPA DE PILÃO"
+    },
+    "uses": {
+      "living": "SALA DE ESTAR",
+      "dining": "SALA DE JANTAR",
+      "bedroom": "QUARTO",
+      "office": "ESCRITÓRIO",
+      "bathroom": "BANHEIRO",
+      "playroom": "BRINQUEDOTECA",
+      "kitchen": "COZINHA",
+      "circulation": "CIRCULAÇÃO",
+      "storage": "DEPÓSITO"
+    }
+  },
+  "site": {
+    "visible": "TERRENO: VISÍVEL",
+    "hidden": "TERRENO: OCULTO",
+    "size": "TAMANHO DO TERRENO",
+    "area": "ÁREA DO TERRENO",
+    "frontSide": "FRENTE (CERCA DE MADEIRA)",
+    "sides": {
+      "south": "SUL (+Z)",
+      "north": "NORTE (-Z)",
+      "east": "LESTE (+X)",
+      "west": "OESTE (-X)"
+    }
+  },
+  "stats": {
+    "totalFootprint": "ÁREA TOTAL",
+    "byUse": "ÁREA POR USO",
+    "byLevel": "ÁREA POR NÍVEL",
+    "byConstruction": "ÁREA POR TIPO DE CONSTRUÇÃO",
+    "noData": "SEM DADOS DE ÁREA"
+  }
+}

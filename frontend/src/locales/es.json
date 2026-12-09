@@ -1,0 +1,98 @@
+{
+  "user": {
+    "prefix": "USUARIO",
+    "signInPrompt": "Inicia sesión para guardar tu trabajo"
+  },
+  "db": {
+    "loading": "BD: CARGANDO...",
+    "saving": "BD: GUARDANDO...",
+    "idle": "BD: INACTIVA",
+    "unsaved": "BD: SIN GUARDAR",
+    "synced": "BD: SINCRONIZADA",
+    "error": "BD: ERROR",
+    "save": "GUARDAR"
+  },
+  "map": {
+    "loading": "CARGANDO MAPA...",
+    "masterView_one": "VISTA MAESTRA • {{count}} PROYECTO",
+    "masterView_other": "VISTA MAESTRA • {{count}} PROYECTOS",
+    "goToHouse": "IR A TU CASA",
+    "clickToSet": "HAZ CLIC EN EL MAPA PARA FIJAR LA UBICACIÓN DE TU PROYECTO",
+    "openBuilder": "ABRIR CASA 3D",
+    "solidsArea": "SÓLIDOS: {{count}} | ÁREA: {{area}} m²",
+    "owner": "PROPIETARIO: {{name}}",
+    "lat": "LAT: {{val}}",
+    "lng": "LNG: {{val}}"
+  },
+  "nav": {
+    "backToMap": "← VOLVER AL MAPA"
+  },
+  "tabs": {
+    "house": "CASA",
+    "solid": "GEOMETRIA",
+    "site": "TERRENO",
+    "stats": "ESTAD."
+  },
+  "house": {
+    "projectName": "NOMBRE DEL PROYECTO",
+    "level": "NIVEL",
+    "addLevel": "+ AGREGAR NIVEL",
+    "volumes": "VOLÚMENES ({{count}})",
+    "noVolumes": "No hay volúmenes en este nivel.",
+    "addSolid": "+ AGREGAR GEOMETRIA",
+    "modeLabel": "MODO: {{mode}} (ESPACIO)",
+    "modeMove": "MOVER",
+    "modeStretch": "ESTIRAR",
+    "totalVolume": "VOLUMEN TOTAL",
+    "totalFootprint": "HUELLA TOTAL"
+  },
+  "solid": {
+    "selected": "SELECCIONADO: {{name}}",
+    "none": "NINGUNO SELECCIONADO",
+    "delete": "ELIMINAR SÓLIDO",
+    "constructionType": "TIPO DE CONSTRUCCIÓN",
+    "use": "USO",
+    "selectedVolume": "VOLUMEN SELECCIONADO",
+    "selectedFootprint": "AREA SELECCIONADA",
+    "construction": {
+      "concrete": "HORMIGÓN ARMADO",
+      "confined_masonry": "ALBAÑILERÍA CONFINADA",
+      "drywall": "TABIQUERÍA",
+      "light_steel": "METALCON",
+      "industrial_steel": "ACERO",
+      "traditional_brick": "LADRILLO TRADICIONAL",
+      "rammed_earth": "TIERRA APISONADA"
+    },
+    "uses": {
+      "living": "ESTAR",
+      "dining": "COMEDOR",
+      "bedroom": "DORMITORIO",
+      "office": "OFICINA",
+      "bathroom": "BAÑO",
+      "playroom": "SALA DE JUEGOS",
+      "kitchen": "COCINA",
+      "circulation": "CIRCULACIÓN",
+      "storage": "BODEGA"
+    }
+  },
+  "site": {
+    "visible": "SITIO: VISIBLE",
+    "hidden": "SITIO: OCULTO",
+    "size": "TAMAÑO DEL SITIO",
+    "area": "ÁREA DEL SITIO",
+    "frontSide": "FRENTE (CERCO DE MADERA)",
+    "sides": {
+      "south": "SUR (+Z)",
+      "north": "NORTE (-Z)",
+      "east": "ESTE (+X)",
+      "west": "OESTE (-X)"
+    }
+  },
+  "stats": {
+    "totalFootprint": "AREA TOTAL",
+    "byUse": "AREA POR USO",
+    "byLevel": "AREA POR NIVEL",
+    "byConstruction": "AREA POR TIPO DE CONSTRUCCIÓN",
+    "noData": "SIN DATOS DE AREA"
+  }
+}

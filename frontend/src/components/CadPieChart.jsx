@@ -14,7 +14,7 @@ const PRIMARY_PALETTE = [
     { fill: '#D81B60', text: '#FFFFFF' }  // Magenta
 ];
 
-const CadPieChart = ({ items = [], size = 150 }) => {
+const CadPieChart = ({ items = [], size = 150, noDataText = 'NO FOOTPRINT DATA' }) => {
     const colorMapRef = useRef({});
     const shuffledRef = useRef(
         [...PRIMARY_PALETTE].sort(() => Math.random() - 0.5)
@@ -44,7 +44,7 @@ const CadPieChart = ({ items = [], size = 150 }) => {
         return (
             <Flex h="90px" align="center" justify="center">
                 <Text fontSize="xs" color="whiteAlpha.500" letterSpacing="wider">
-                    NO FOOTPRINT DATA
+                    {noDataText}
                 </Text>
             </Flex>
         );
@@ -96,8 +96,8 @@ const CadPieChart = ({ items = [], size = 150 }) => {
                                 cy={cy}
                                 r={r}
                                 fill={slices[0].color}
-                                stroke="#000000"
-                                strokeWidth="1.5"
+
+
                             />
                             <text
                                 x={cx}
@@ -118,8 +118,8 @@ const CadPieChart = ({ items = [], size = 150 }) => {
                                 <path
                                     d={s.pathData}
                                     fill={s.color}
-                                    stroke="#000000"
-                                    strokeWidth="1.5"
+    
+    
                                 />
                                 {s.fraction >= MIN_LABEL_FRACTION && (
                                     <text
