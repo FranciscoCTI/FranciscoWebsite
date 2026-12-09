@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GoogleMap, MarkerF, OverlayView, useJsApiLoader } from '@react-google-maps/api';
 import { Box, Button, Flex, HStack, Text, VStack } from '@chakra-ui/react';
+import { useTranslation } from 'react-i18next';
+import { SUPPORTED_LANGUAGES, setPrototypeLanguage } from '../i18n';
 import { PrototypeCadMapStyle } from './MapStyles.js';
 
 const createHouseMarkerIcon = (isActive) => {
@@ -33,9 +35,12 @@ const PrototypeProjectMap = ({
     onLocationChange,
     onOpenBuilder
 }) => {
+    const { t, i18n } = useTranslation();
+    const activeLang = (i18n.resolvedLanguage || i18n.language || 'en').slice(0, 2);
     const { isLoaded } = useJsApiLoader({
         id: 'google-map-script',
         googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+
     });
 
     const [map, setMap] = useState(null);
@@ -238,17 +243,17 @@ const PrototypeProjectMap = ({
                                             </HStack>
                                             <VStack align="stretch" spacing={1} mb={2.5} fontSize="11px">
                                                 <Text color="green.400">
-                                                    {`LAT: ${m.position.lat.toFixed(6)}`}
+                                                    {t('map.lat', { val: m.position.lat.toFixed(6) })}
                                                 </Text>
                                                 <Text color="green.400">
-                                                    {`LNG: ${m.position.lng.toFixed(6)}`}
+                                                    {t('map.lng', { val: m.position.lng.toFixed(6) })}
                                                 </Text>
                                                 <Text color="whiteAlpha.800">
-                                                    {`SOLIDS: ${m.volumesCount} | AREA: ${m.totalFootprint.toFixed(2)} m²`}
+                                                    {t('map.solidsArea', { count: m.volumesCount, area: m.totalFootprint.toFixed(2) })}
                                                 </Text>
                                                 {isMasterUser && m.ownerName && (
                                                     <Text fontSize="10px" color="whiteAlpha.600" isTruncated>
-                                                        {`OWNER: ${m.ownerName}`}
+                                                        {t('map.owner', { name: m.ownerName })}
                                                     </Text>
                                                 )}
                                             </VStack>
@@ -267,7 +272,7 @@ const PrototypeProjectMap = ({
                                                     onOpenBuilder?.();
                                                 }}
                                             >
-                                                OPEN 3D HOUSE
+                                                {t('map.openBuilder')}
                                             </Button>
                                         </Box>
                                     </OverlayView>
@@ -279,7 +284,7 @@ const PrototypeProjectMap = ({
             ) : (
                 <Flex w="100%" h="100%" align="center" justify="center">
                     <Text color="yellow" fontSize="sm" letterSpacing="widest">
-                        LOADING MAP...
+                        {t('map.loading')}
                     </Text>
                 </Flex>
             )}
@@ -306,7 +311,7 @@ const PrototypeProjectMap = ({
                 )}
                 {isMasterUser && (
                     <Text fontSize="10px" letterSpacing="wider" color="green.400" fontWeight="bold">
-                        {`MASTER VIEW • ${houses.length} PROJECT${houses.length === 1 ? '' : 'S'}`}
+                        {t('map.masterView', { count: houses.length })}
                     </Text>
                 )}
                 <Text
@@ -314,7 +319,7 @@ const PrototypeProjectMap = ({
                     letterSpacing="wider"
                     color={saveStatus === 'ERROR' ? 'red.400' : saveStatus === 'SYNCED' ? 'green.300' : 'yellow'}
                 >
-                    {loading ? 'DB: LOADING...' : saving ? 'DB: SAVING...' : `DB: ${saveStatus}`}
+                    {loading ? t('db.loading') : saving ? t('db.saving') : t(`db.${saveStatus.toLowerCase()}`, { defaultValue: `DB: ${saveStatus}` })}
                 </Text>
                 {ownLocation && (
                     <Button
@@ -331,10 +336,43 @@ const PrototypeProjectMap = ({
                         _hover={{ bg: 'yellow', color: 'black' }}
                         onClick={handleCenterOnProject}
                     >
-                        GO TO YOUR HOUSE
+                        {t('map.goToHouse')}
                     </Button>
                 )}
             </VStack>
+
+            {/* Top-right Language Switcher */}
+            <HStack
+                position="absolute"
+                top={3}
+                right={4}
+                spacing={0}
+                zIndex={10}
+                bg="blackAlpha.800"
+                border="1px solid"
+                borderColor="yellow"
+            >
+                {SUPPORTED_LANGUAGES.map((lng, idx) => {
+                    const isSelected = activeLang === lng.code;
+                    return (
+                        <Button
+                            key={lng.code}
+                            size="xs"
+                            borderRadius="none"
+                            fontFamily="monospace"
+                            fontWeight="bold"
+                            bg={isSelected ? 'yellow' : 'black'}
+                            color={isSelected ? 'black' : 'yellow'}
+                            borderLeft={idx > 0 ? '1px solid' : 'none'}
+                            borderColor="yellow"
+                            _hover={{ bg: isSelected ? 'yellow' : 'gray.900' }}
+                            onClick={() => setPrototypeLanguage(lng.code)}
+                        >
+                            {lng.label}
+                        </Button>
+                    );
+                })}
+            </HStack>
 
             {/* Bottom-left prompt only when no project location is set yet */}
             {!location && !isMasterUser && (
@@ -351,7 +389,7 @@ const PrototypeProjectMap = ({
                     flexWrap="wrap"
                 >
                     <Text fontSize="11px" color="yellow" letterSpacing="wider">
-                        CLICK ANYWHERE ON THE MAP TO SET YOUR PROJECT LOCATION
+                        {t('map.clickToSet')}
                     </Text>
                 </HStack>
             )}

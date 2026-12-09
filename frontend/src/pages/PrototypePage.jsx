@@ -11,6 +11,8 @@ import {
     Checkbox
 } from '@chakra-ui/react';
 import { useUser } from '@clerk/clerk-react';
+import { useTranslation } from 'react-i18next';
+import { detectGeoLanguage, SUPPORTED_LANGUAGES, setPrototypeLanguage } from '../i18n';
 import SimpleCubeViewer from '../components/SimpleCubeViewer';
 import CadPieChart from '../components/CadPieChart';
 import PrototypeProjectMap from '../components/PrototypeProjectMap';
@@ -75,7 +77,13 @@ const DEFAULT_SITE = {
 };
 
 const PrototypePage = () => {
+    const { t, i18n } = useTranslation();
+    const activeLang = (i18n.resolvedLanguage || i18n.language || 'en').slice(0, 2);
     const { user, isLoaded } = useUser();
+
+    useEffect(() => {
+        detectGeoLanguage();
+    }, []);
     const activeUserId = user?.id || 'default-user';
     const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase() || '';
     const isMasterUser = isLoaded && userEmail === 'franciscofcch@gmail.com';
@@ -577,7 +585,7 @@ const PrototypePage = () => {
     };
 
     const clerkLabel = isLoaded
-        ? (clerkUserName ? `USER: ${clerkUserName.toUpperCase()}` : 'Sign in to save your work')
+        ? (clerkUserName ? `${t('user.prefix')}: ${clerkUserName.toUpperCase()}` : t('user.signInPrompt'))
         : null;
 
     if (viewMode === 'map') {
@@ -678,42 +686,70 @@ const PrototypePage = () => {
                     _hover={{ bg: 'yellow', color: 'black' }}
                     onClick={() => setViewMode('map')}
                 >
-                    ← BACK TO MAP
+                    {t('nav.backToMap')}
                 </Button>
 
-                {/* MongoDB Persistence Status & Manual Save */}
-                <HStack justify="space-between" mb={3} flexShrink={0}>
+                {/* MongoDB Persistence Status, Language Switcher & Manual Save */}
+                <HStack justify="space-between" mb={3} flexShrink={0} spacing={1.5}>
                     <Text
                         fontSize="10px"
                         color={saveStatus === 'ERROR' ? 'red.400' : saveStatus === 'SYNCED' ? 'green.300' : 'yellow'}
                         letterSpacing="wider"
+                        isTruncated
                     >
-                        {loading ? 'DB: LOADING...' : saving ? 'DB: SAVING...' : `DB: ${saveStatus}`}
+                        {loading ? t('db.loading') : saving ? t('db.saving') : t(`db.${saveStatus.toLowerCase()}`, { defaultValue: `DB: ${saveStatus}` })}
                     </Text>
-                    <Button
-                        size="xs"
-                        borderRadius="none"
-                        fontFamily="monospace"
-                        fontWeight="bold"
-                        bg="black"
-                        color="yellow"
-                        border="1px solid"
-                        borderColor="yellow"
-                        _hover={{ bg: 'yellow', color: 'black' }}
-                        isLoading={saving}
-                        onClick={handleManualSave}
-                    >
-                        SAVE
-                    </Button>
+                    <HStack spacing={1.5} flexShrink={0}>
+                        <HStack spacing={0} border="1px solid" borderColor="yellow">
+                            {SUPPORTED_LANGUAGES.map((lng, idx) => {
+                                const isSel = activeLang === lng.code;
+                                return (
+                                    <Button
+                                        key={lng.code}
+                                        size="xs"
+                                        px={1.5}
+                                        minW="auto"
+                                        fontSize="10px"
+                                        borderRadius="none"
+                                        fontFamily="monospace"
+                                        fontWeight="bold"
+                                        bg={isSel ? 'yellow' : 'black'}
+                                        color={isSel ? 'black' : 'yellow'}
+                                        borderLeft={idx > 0 ? '1px solid' : 'none'}
+                                        borderColor="yellow"
+                                        _hover={{ bg: isSel ? 'yellow' : 'gray.900' }}
+                                        onClick={() => setPrototypeLanguage(lng.code)}
+                                    >
+                                        {lng.label}
+                                    </Button>
+                                );
+                            })}
+                        </HStack>
+                        <Button
+                            size="xs"
+                            borderRadius="none"
+                            fontFamily="monospace"
+                            fontWeight="bold"
+                            bg="black"
+                            color="yellow"
+                            border="1px solid"
+                            borderColor="yellow"
+                            _hover={{ bg: 'yellow', color: 'black' }}
+                            isLoading={saving}
+                            onClick={handleManualSave}
+                        >
+                            {t('db.save')}
+                        </Button>
+                    </HStack>
                 </HStack>
 
                 {/* Tab Switcher */}
                 <HStack spacing={0} mb={3} flexShrink={0}>
                     {[
-                        { key: 'house', label: 'HOUSE' },
-                        { key: 'solid', label: 'SOLID' },
-                        { key: 'site', label: 'SITE' },
-                        { key: 'stats', label: 'STATS' }
+                        { key: 'house', label: t('tabs.house') },
+                        { key: 'solid', label: t('tabs.solid') },
+                        { key: 'site', label: t('tabs.site') },
+                        { key: 'stats', label: t('tabs.stats') }
                     ].map((tab, idx) => (
                         <Button
                             key={tab.key}
@@ -751,7 +787,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={1.5}
                             >
-                                PROJECT NAME
+                                {t('house.projectName')}
                             </Text>
                             <Input
                                 size="sm"
@@ -778,7 +814,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={1.5}
                             >
-                                LEVEL
+                                {t('house.level')}
                             </Text>
                             <Select
                                 size="sm"
@@ -865,7 +901,7 @@ const PrototypePage = () => {
                                 }}
                                 onClick={handleAddLevel}
                             >
-                                + ADD LEVEL
+                                {t('house.addLevel')}
                             </Button>
                         </Box>
 
@@ -988,7 +1024,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={0.5}
                             >
-                                TOTAL VOLUME
+                                {t('house.totalVolume')}
                             </Text>
                             <Text
                                 fontSize="xl"
@@ -1035,7 +1071,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={1.5}
                             >
-                                CONSTRUCTION TYPE
+                                {t('solid.constructionType')}
                             </Text>
                             <Select
                                 size="sm"
@@ -1062,13 +1098,11 @@ const PrototypePage = () => {
                                     }
                                 }}
                             >
-                                <option value="concrete">CONCRETE</option>
-                                <option value="confined_masonry">CONFINED MASONRY</option>
-                                <option value="drywall">DRYWALL</option>
-                                <option value="light_steel">LIGHTSTEEL</option>
-                                <option value="industrial_steel">INDUSTRIAL STEEL</option>
-                                <option value="traditional_brick">TRADITIONAL BRICK</option>
-                                <option value="rammed_earth">RAMMED EARTH</option>
+                                {CONSTRUCTION_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {t(`solid.construction.${opt.value}`, { defaultValue: opt.label })}
+                                    </option>
+                                ))}
 
 
 
@@ -1085,7 +1119,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={1.5}
                             >
-                                USE
+                                {t('solid.use')}
                             </Text>
                             <Select
                                 size="sm"
@@ -1112,15 +1146,11 @@ const PrototypePage = () => {
                                     }
                                 }}
                             >
-                                <option value="living">LIVING</option>
-                                <option value="dining">DINING</option>
-                                <option value="bedroom">BEDROOM</option>
-                                <option value="office">OFFICE</option>
-                                <option value="bathroom">BATHROOM</option>
-                                <option value="playroom">PLAYROOM</option>
-                                <option value="kitchen">KITCHEN</option>
-                                <option value="circulation">CIRCULATION</option>
-                                <option value="storage">STORAGE</option>
+                                {USE_OPTIONS.map((useKey) => (
+                                    <option key={useKey} value={useKey}>
+                                        {t(`solid.uses.${useKey}`, { defaultValue: useKey.toUpperCase() })}
+                                    </option>
+                                ))}
                             </Select>
                         </Box>
 
@@ -1138,7 +1168,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={0.5}
                             >
-                                SELECTED VOLUME
+                                {t('solid.selectedVolume')}
                             </Text>
                             <Text
                                 fontSize="xl"
@@ -1164,7 +1194,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={0.5}
                             >
-                                SELECTED FOOTPRINT
+                                {t('solid.selectedFootprint')}
                             </Text>
                             <Text
                                 fontSize="xl"
@@ -1200,7 +1230,7 @@ const PrototypePage = () => {
                                 }}
                                 onClick={() => setSite((prev) => ({ ...prev, visible: !prev.visible }))}
                             >
-                                {site.visible ? 'SITE: VISIBLE' : 'SITE: HIDDEN'}
+                                {site.visible ? t('site.visible') : t('site.hidden')}
                             </Button>
                         </Box>
 
@@ -1218,7 +1248,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={0.5}
                             >
-                                SITE SIZE
+                                {t('site.size')}
                             </Text>
                             <Text
                                 fontSize="xl"
@@ -1244,7 +1274,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={0.5}
                             >
-                                SITE AREA
+                                {t('site.area')}
                             </Text>
                             <Text
                                 fontSize="2xl"
@@ -1265,14 +1295,14 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={2}
                             >
-                                FRONT SIDE (WOOD FENCE)
+                                {t('site.frontSide')}
                             </Text>
                             <Flex wrap="wrap" gap={1.5}>
                                 {[
-                                    { key: 'south', label: 'SOUTH (+Z)' },
-                                    { key: 'north', label: 'NORTH (-Z)' },
-                                    { key: 'east', label: 'EAST (+X)' },
-                                    { key: 'west', label: 'WEST (-X)' }
+                                    { key: 'south', label: t('site.sides.south') },
+                                    { key: 'north', label: t('site.sides.north') },
+                                    { key: 'east', label: t('site.sides.east') },
+                                    { key: 'west', label: t('site.sides.west') }
                                 ].map((opt) => {
                                     const isActive = (site.frontSide || 'south') === opt.key;
                                     return (
@@ -1311,7 +1341,7 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={0.5}
                             >
-                                TOTAL FOOTPRINT
+                                {t('house.totalFootprint')}
                             </Text>
                             <Text
                                 fontSize="xl"
@@ -1332,12 +1362,13 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={2}
                             >
-                                FOOTPRINT BY USE
+                                {t('stats.byUse')}
                             </Text>
                             <CadPieChart
+                                noDataText={t('stats.noData')}
                                 items={USE_OPTIONS.map((useKey) => ({
                                     key: useKey,
-                                    label: useKey.toUpperCase(),
+                                    label: t(`solid.uses.${useKey}`, { defaultValue: useKey.toUpperCase() }),
                                     value: volumes.reduce((sum, v) => {
                                         if ((v.use || 'living') !== useKey) return sum;
                                         return sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0));
@@ -1355,9 +1386,10 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={2}
                             >
-                                FOOTPRINT BY LEVEL
+                                {t('stats.byLevel')}
                             </Text>
                             <CadPieChart
+                                noDataText={t('stats.noData')}
                                 items={levels.map((lvl) => ({
                                     key: lvl.id,
                                     label: lvl.name,
@@ -1378,12 +1410,13 @@ const PrototypePage = () => {
                                 letterSpacing="widest"
                                 mb={2}
                             >
-                                FOOTPRINT BY CONSTRUCTION TYPE
+                                {t('stats.byConstruction')}
                             </Text>
                             <CadPieChart
+                                noDataText={t('stats.noData')}
                                 items={CONSTRUCTION_OPTIONS.map((opt) => ({
                                     key: opt.value,
-                                    label: opt.label,
+                                    label: t(`solid.construction.${opt.value}`, { defaultValue: opt.label }),
                                     value: volumes.reduce((sum, v) => {
                                         if (normalizeConstructionType(v.materialType) !== opt.value) return sum;
                                         return sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0));

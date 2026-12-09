@@ -1,0 +1,98 @@
+{
+  "user": {
+    "prefix": "USER",
+    "signInPrompt": "Sign in to save your work"
+  },
+  "db": {
+    "loading": "DB: LOADING...",
+    "saving": "DB: SAVING...",
+    "idle": "DB: IDLE",
+    "unsaved": "DB: UNSAVED",
+    "synced": "DB: SYNCED",
+    "error": "DB: ERROR",
+    "save": "SAVE"
+  },
+  "map": {
+    "loading": "LOADING MAP...",
+    "masterView_one": "MASTER VIEW • {{count}} PROJECT",
+    "masterView_other": "MASTER VIEW • {{count}} PROJECTS",
+    "goToHouse": "GO TO YOUR HOUSE",
+    "clickToSet": "CLICK ANYWHERE ON THE MAP TO SET YOUR PROJECT LOCATION",
+    "openBuilder": "OPEN 3D HOUSE",
+    "solidsArea": "SOLIDS: {{count}} | AREA: {{area}} m²",
+    "owner": "OWNER: {{name}}",
+    "lat": "LAT: {{val}}",
+    "lng": "LNG: {{val}}"
+  },
+  "nav": {
+    "backToMap": "← BACK TO MAP"
+  },
+  "tabs": {
+    "house": "HOUSE",
+    "solid": "SOLID",
+    "site": "SITE",
+    "stats": "STATS"
+  },
+  "house": {
+    "projectName": "PROJECT NAME",
+    "level": "LEVEL",
+    "addLevel": "+ ADD LEVEL",
+    "volumes": "VOLUMES ({{count}})",
+    "noVolumes": "No volumes on this level.",
+    "addSolid": "+ ADD SOLID",
+    "modeLabel": "MODE: {{mode}} (SPACE)",
+    "modeMove": "MOVE",
+    "modeStretch": "STRETCH",
+    "totalVolume": "TOTAL VOLUME",
+    "totalFootprint": "TOTAL FOOTPRINT"
+  },
+  "solid": {
+    "selected": "SELECTED: {{name}}",
+    "none": "NONE SELECTED",
+    "delete": "DELETE SOLID",
+    "constructionType": "CONSTRUCTION TYPE",
+    "use": "USE",
+    "selectedVolume": "SELECTED VOLUME",
+    "selectedFootprint": "SELECTED FOOTPRINT",
+    "construction": {
+      "concrete": "CONCRETE",
+      "confined_masonry": "CONFINED MASONRY",
+      "drywall": "DRYWALL",
+      "light_steel": "LIGHTSTEEL",
+      "industrial_steel": "INDUSTRIAL STEEL",
+      "traditional_brick": "TRADITIONAL BRICK",
+      "rammed_earth": "RAMMED EARTH"
+    },
+    "uses": {
+      "living": "LIVING",
+      "dining": "DINING",
+      "bedroom": "BEDROOM",
+      "office": "OFFICE",
+      "bathroom": "BATHROOM",
+      "playroom": "PLAYROOM",
+      "kitchen": "KITCHEN",
+      "circulation": "CIRCULATION",
+      "storage": "STORAGE"
+    }
+  },
+  "site": {
+    "visible": "SITE: VISIBLE",
+    "hidden": "SITE: HIDDEN",
+    "size": "SITE SIZE",
+    "area": "SITE AREA",
+    "frontSide": "FRONT SIDE (WOOD FENCE)",
+    "sides": {
+      "south": "SOUTH (+Z)",
+      "north": "NORTH (-Z)",
+      "east": "EAST (+X)",
+      "west": "WEST (-X)"
+    }
+  },
+  "stats": {
+    "totalFootprint": "TOTAL FOOTPRINT",
+    "byUse": "FOOTPRINT BY USE",
+    "byLevel": "FOOTPRINT BY LEVEL",
+    "byConstruction": "FOOTPRINT BY CONSTRUCTION TYPE",
+    "noData": "NO FOOTPRINT DATA"
+  }
+}
