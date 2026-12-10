@@ -25,7 +25,8 @@
     "express": "^4.22.1",
     "geoip-lite": "^1.4.10",
     "mongoose": "^8.16.5",
-    "multer": "^2.0.2"
+    "multer": "^2.0.2",
+    "nodemailer": "^10.6.6"
   },
   "devDependencies": {
     "cross-env": "^10.1.0",

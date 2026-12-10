@@ -16,6 +16,7 @@ import { detectGeoLanguage, SUPPORTED_LANGUAGES, setPrototypeLanguage } from '..
 import SimpleCubeViewer from '../components/SimpleCubeViewer';
 import CadPieChart from '../components/CadPieChart';
 import PrototypeProjectMap from '../components/PrototypeProjectMap';
+import PrototypeFeedback from '../components/PrototypeFeedback';
 import { useHouseStore } from '../store/house';
 
 const DEFAULT_LEVELS = [
@@ -588,27 +589,35 @@ const PrototypePage = () => {
         ? (clerkUserName ? `${t('user.prefix')}: ${clerkUserName.toUpperCase()}` : t('user.signInPrompt'))
         : null;
 
+    const defaultFeedbackEmail = isLoaded && user ? (user.primaryEmailAddress?.emailAddress || '') : '';
+
     if (viewMode === 'map') {
         return (
-            <PrototypeProjectMap
-                location={projectLocation}
-                houseName={houseName}
-                onHouseNameChange={setHouseName}
-                volumesCount={volumes.length}
-                totalFootprint={totalFootprintSum}
-                houses={houses}
-                selectedHouseId={currentHouse?._id || null}
-                activeUserId={activeUserId}
-                isMasterUser={isMasterUser}
-                clerkUserName={clerkUserName}
-                clerkLabel={clerkLabel}
-                saveStatus={saveStatus}
-                loading={loading}
-                saving={saving}
-                onSelectHouse={handleSelectHouseOnMap}
-                onLocationChange={handleMapLocationChange}
-                onOpenBuilder={() => setViewMode('builder')}
-            />
+            <Box position="relative" w="100%" h={{ base: "calc(100dvh - 88px)", md: "calc(100vh - 120px)" }} minH={{ base: "280px", md: "360px" }}>
+                <PrototypeProjectMap
+                    location={projectLocation}
+                    houseName={houseName}
+                    onHouseNameChange={setHouseName}
+                    volumesCount={volumes.length}
+                    totalFootprint={totalFootprintSum}
+                    houses={houses}
+                    selectedHouseId={currentHouse?._id || null}
+                    activeUserId={activeUserId}
+                    isMasterUser={isMasterUser}
+                    clerkUserName={clerkUserName}
+                    clerkLabel={clerkLabel}
+                    saveStatus={saveStatus}
+                    loading={loading}
+                    saving={saving}
+                    onSelectHouse={handleSelectHouseOnMap}
+                    onLocationChange={handleMapLocationChange}
+                    onOpenBuilder={() => setViewMode('builder')}
+                />
+                <PrototypeFeedback
+                    defaultName={clerkUserName || ''}
+                    defaultEmail={defaultFeedbackEmail}
+                />
+            </Box>
         );
     }
 
@@ -616,20 +625,30 @@ const PrototypePage = () => {
         <Flex
             direction={{ base: 'column', md: 'row' }}
             w="100%"
-            h="calc(100vh - 120px)"
-            minH="500px"
+            h={{ base: 'calc(100dvh - 88px)', md: 'calc(100vh - 120px)' }}
+            minH={{ base: '420px', md: '360px' }}
             position="relative"
             overflow="hidden"
             bg="black"
             fontFamily="monospace"
         >
             {/* 3D Viewer Canvas with Multi-Level, Multi-Volume & Site Support */}
-            <Box flex="1" h="100%" position="relative" overflow="hidden" bg="black">
+            <Box
+                flex={{ base: 'none', md: '1' }}
+                w="100%"
+                h={{ base: '46%', md: '100%' }}
+                minH={{ base: '200px', md: 'auto' }}
+                position="relative"
+                overflow="hidden"
+                bg="black"
+            >
                 {isLoaded && (
                     <Text
                         position="absolute"
-                        top={3}
-                        left={4}
+                        top={{ base: 2, md: 3 }}
+                        left={{ base: 2.5, md: 4 }}
+                        maxW={{ base: 'calc(100% - 20px)', md: 'none' }}
+                        isTruncated
                         zIndex={10}
                         pointerEvents="none"
                         fontFamily="monospace"
@@ -638,7 +657,7 @@ const PrototypePage = () => {
                         color="yellow"
                         opacity={0.7}
                     >
-                        {clerkUserName ? `USER: ${clerkUserName.toUpperCase()}` : 'Sign in to save your work'}
+                        {clerkLabel}
                     </Text>
                 )}
                 <SimpleCubeViewer
@@ -652,16 +671,22 @@ const PrototypePage = () => {
                     onStatsUpdate={handleStatsUpdate}
                     onSiteUpdate={handleSiteUpdate}
                 />
+                <PrototypeFeedback
+                    defaultName={clerkUserName || ''}
+                    defaultEmail={defaultFeedbackEmail}
+                />
             </Box>
 
             {/* 80s Terminal Sidebar with House & Solid Tabs */}
             <Box
-                w={{ base: '100%', md: '300px', lg: '320px' }}
-                h="100%"
+                w={{ base: '100%', md: '280px', lg: '320px' }}
+                h={{ base: '54%', md: '100%' }}
+                minH={0}
                 bg="black"
-                borderLeft="2px solid"
+                borderLeft={{ base: 'none', md: '2px solid' }}
+                borderTop={{ base: '2px solid', md: 'none' }}
                 borderColor="yellow"
-                p={4}
+                p={{ base: 2.5, md: 4 }}
                 fontFamily="monospace"
                 zIndex={20}
                 overflowY="hidden"
@@ -671,8 +696,8 @@ const PrototypePage = () => {
                 {/* Back to Map Navigation */}
                 <Button
                     w="100%"
-                    size="md"
-                    mb={3}
+                    size={{ base: 'sm', md: 'md' }}
+                    mb={{ base: 2, md: 3 }}
                     flexShrink={0}
                     borderRadius="none"
                     fontFamily="monospace"

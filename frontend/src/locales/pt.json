@@ -94,5 +94,19 @@
     "byLevel": "ÁREA POR NÍVEL",
     "byConstruction": "ÁREA POR TIPO DE CONSTRUÇÃO",
     "noData": "SEM DADOS DE ÁREA"
+  },
+  "feedback": {
+    "button": "FEEDBACK",
+    "title": "ENVIAR FEEDBACK",
+    "name": "NOME",
+    "namePlaceholder": "Seu nome",
+    "email": "E-MAIL",
+    "emailPlaceholder": "voce@exemplo.com",
+    "message": "MENSAGEM",
+    "messagePlaceholder": "Escreva seu feedback...",
+    "send": "ENVIAR",
+    "sending": "ENVIANDO...",
+    "sent": "Feedback enviado! Obrigado.",
+    "required": "Por favor, preencha todos os campos."
   }
 }

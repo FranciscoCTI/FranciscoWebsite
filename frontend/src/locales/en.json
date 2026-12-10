@@ -94,5 +94,19 @@
     "byLevel": "FOOTPRINT BY LEVEL",
     "byConstruction": "FOOTPRINT BY CONSTRUCTION TYPE",
     "noData": "NO FOOTPRINT DATA"
+  },
+  "feedback": {
+    "button": "FEEDBACK",
+    "title": "SEND FEEDBACK",
+    "name": "NAME",
+    "namePlaceholder": "Your name",
+    "email": "EMAIL",
+    "emailPlaceholder": "you@example.com",
+    "message": "MESSAGE",
+    "messagePlaceholder": "Write your feedback...",
+    "send": "SEND",
+    "sending": "SENDING...",
+    "sent": "Feedback sent! Thank you.",
+    "required": "Please complete all fields."
   }
 }

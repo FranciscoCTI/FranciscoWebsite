@@ -8,6 +8,7 @@ import technologiesRoutes from './routes/technologiesRoutes.js';
 import projectRoutes from './routes/projectRoutes.js';
 import houseRoutes from './routes/houseRoutes.js';
 import localeRoutes from './routes/localeRoutes.js';
+import feedbackRoutes from './routes/feedbackRoutes.js';
 import cors from 'cors';
 import multer from 'multer';
 import path from "path";
@@ -52,6 +53,7 @@ app.use('/api/technologies', technologiesRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/houses', houseRoutes);
 app.use('/api/locale', localeRoutes);
+app.use('/api/feedback', feedbackRoutes);
 
 app.post('/new-employer', async (req, res) => {
     const emplo = req.body;
