@@ -1,43 +1,64 @@
 import React from 'react'
-import { Box, Container, Flex, Text, HStack, Button, Icon, useColorMode } from '@chakra-ui/react'
+import {
+    Box,
+    Container,
+    Flex,
+    Text,
+    HStack,
+    VStack,
+    Button,
+    IconButton,
+    Collapse,
+    SimpleGrid,
+    useColorMode,
+    useDisclosure
+} from '@chakra-ui/react'
 import { Link } from 'react-router-dom';
-import { IoMoon } from 'react-icons/io5';
+import { IoMoon, IoMenu, IoClose } from 'react-icons/io5';
 import { LuSun } from 'react-icons/lu';
-import { SignedIn, SignedOut, RedirectToSignIn, UserButton, SignInButton } from "@clerk/clerk-react";
+import { SignedIn, SignedOut, UserButton, SignInButton } from "@clerk/clerk-react";
+
+const NAV_LINKS = [
+    { to: '/employers', label: 'Employers' },
+    { to: '/Projects', label: 'Projects' },
+    { to: '/Technologies', label: 'Technologies' },
+    { to: '/Prototype', label: 'Prototype' },
+    { to: '/contact', label: 'Contact me' }
+];
 
 const NavBar = () => {
-
     const { colorMode, toggleColorMode } = useColorMode();
+    const { isOpen, onToggle, onClose } = useDisclosure();
+
     return (
-        <Container maxW={"1400px"} px={4}>
+        <Container maxW={"1400px"} px={{ base: 2.5, md: 4 }}>
             <Flex
-                minH={24}
-                py={2}
+                minH={{ base: 14, md: 24 }}
+                py={{ base: 1.5, md: 2 }}
                 alignItems={"center"}
                 justifyContent={"space-between"}
-                flexDir={{ base: 'column', sm: 'row' }}
-                gap={3}
+                gap={{ base: 2, md: 3 }}
             >
-                <Link to="/" style={{ textDecoration: 'none' }}>
+                <Link to="/" style={{ textDecoration: 'none', minWidth: 0, flexShrink: 1 }} onClick={onClose}>
                     <Box
-                        w={{ base: '100%', md: 'auto' }}
-                        minW={{ md: '30vw' }}
+                        maxW="100%"
+                        minW={{ lg: '30vw' }}
                         bg="black"
                         borderLeft="3px solid"
                         borderColor="green.400"
-                        pl={4}
-                        pr={4}
-                        py={2.5}
+                        px={{ base: 2.5, md: 4 }}
+                        py={{ base: 1.5, md: 2.5 }}
                         fontFamily="monospace"
                         textTransform="uppercase"
+                        overflow="hidden"
                         transition="all 0.15s ease"
                         _hover={{
                             borderColor: "yellow.300"
                         }}
                     >
-                        <Flex alignItems="center" gap={2.5} py={1.5} flexWrap="nowrap">
+                        <Flex alignItems="center" gap={{ base: 1.5, md: 2.5 }} py={{ base: 0.5, md: 1.5 }} flexWrap="nowrap">
                             <Text
-                                fontSize="26px"
+                                fontSize={{ base: '16px', md: '26px' }}
                                 fontWeight="bold"
                                 color="green.400"
                                 lineHeight="1"
@@ -48,28 +69,28 @@ const NavBar = () => {
                             <Text
                                 as="span"
                                 display="inline-block"
-                                fontSize={{ base: '18px', xl: '22px' }}
+                                fontSize={{ base: '12px', sm: '15px', xl: '22px' }}
                                 fontWeight="bold"
                                 lineHeight="1"
-                                letterSpacing="0.09em"
+                                letterSpacing={{ base: '0.04em', md: '0.09em' }}
                                 color="yellow.300"
                                 textShadow="0 0 8px rgba(250, 204, 21, 0.45)"
                                 whiteSpace="nowrap"
-                                transform="scaleY(1.65)"
+                                transform={{ base: 'scaleY(1.3)', md: 'scaleY(1.65)' }}
                                 transformOrigin="center"
                             >
                                 FRANCISCO CONTRERAS
                             </Text>
                             <Text
                                 as="span"
-                                display="inline-block"
-                                fontSize={{ base: '14px', xl: '16px' }}
+                                display={{ base: 'none', sm: 'inline-block' }}
+                                fontSize={{ sm: '11px', xl: '16px' }}
                                 fontWeight="bold"
                                 lineHeight="1"
                                 letterSpacing="0.06em"
                                 color="green.400"
                                 whiteSpace="nowrap"
-                                transform="scaleY(1.5)"
+                                transform={{ base: 'scaleY(1.25)', md: 'scaleY(1.5)' }}
                                 transformOrigin="center"
                             >
                                 : AEC DEVELOPER
@@ -77,8 +98,8 @@ const NavBar = () => {
                             <Box
                                 as="span"
                                 display="inline-block"
-                                w="11px"
-                                h="32px"
+                                w={{ base: '7px', md: '11px' }}
+                                h={{ base: '18px', md: '32px' }}
                                 bg="green.400"
                                 flexShrink={0}
                                 sx={{ animation: "cad-cursor-blink 1s step-end infinite" }}
@@ -86,50 +107,87 @@ const NavBar = () => {
                         </Flex>
                     </Box>
                 </Link>
-                <HStack spacing={2} alignItems={"center"} fontFamily={'monospace'}>
-                    <Link to={"/employers"}>
-                        <Button borderRadius={0}>
-                            Employers
-                        </Button>
-                    </Link>
-                    <Link to={"/Projects"}>
-                        <Button borderRadius={0}>
-                            Projects
-                        </Button>
-                    </Link>
-                    <Link to={"/Technologies"}>
-                        <Button borderRadius={0}>
-                            Technologies
-                        </Button>
-                    </Link>
-                    <Link to={"/Prototype"}>
-                        <Button borderRadius={0}>
-                            Prototype
-                        </Button>
-                    </Link>
-                    <Link to={"/contact"}>
-                        <Button borderRadius={0}>
-                            Contact me
-                        </Button>
-                    </Link>
+
+                {/* Desktop Navigation */}
+                <HStack
+                    display={{ base: 'none', lg: 'flex' }}
+                    spacing={2}
+                    alignItems={"center"}
+                    fontFamily={'monospace'}
+                >
+                    {NAV_LINKS.map((item) => (
+                        <Link key={item.to} to={item.to}>
+                            <Button borderRadius={0}>
+                                {item.label}
+                            </Button>
+                        </Link>
+                    ))}
                     <Button borderRadius={0} onClick={toggleColorMode}>
-                        {
-                            colorMode === 'light' ? <IoMoon /> : <LuSun size="20" />
-                        }
+                        {colorMode === 'light' ? <IoMoon /> : <LuSun size="20" />}
                     </Button>
                 </HStack>
-                <SignedIn>
-                    <UserButton />
-                </SignedIn>
-                <SignedOut>
-                    <SignInButton mode="modal">
-                        <Button bg="blue.500" color="white" borderRadius={0} _hover={{ bg: "blue.600" }}>
-                            Sign In
-                        </Button>
-                    </SignInButton>
-                </SignedOut>
+
+                {/* Right-side Auth + Mobile Menu Controls */}
+                <HStack spacing={2} flexShrink={0} fontFamily="monospace">
+                    <Button
+                        display={{ base: 'inline-flex', lg: 'none' }}
+                        size="sm"
+                        borderRadius={0}
+                        onClick={toggleColorMode}
+                        aria-label="Toggle color mode"
+                    >
+                        {colorMode === 'light' ? <IoMoon /> : <LuSun size="18" />}
+                    </Button>
+
+                    <SignedIn>
+                        <UserButton />
+                    </SignedIn>
+                    <SignedOut>
+                        <SignInButton mode="modal">
+                            <Button
+                                size={{ base: 'sm', lg: 'md' }}
+                                bg="blue.500"
+                                color="white"
+                                borderRadius={0}
+                                _hover={{ bg: "blue.600" }}
+                            >
+                                Sign In
+                            </Button>
+                        </SignInButton>
+                    </SignedOut>
+
+                    <IconButton
+                        display={{ base: 'inline-flex', lg: 'none' }}
+                        size="sm"
+                        borderRadius={0}
+                        icon={isOpen ? <IoClose size={20} /> : <IoMenu size={20} />}
+                        aria-label="Toggle navigation menu"
+                        onClick={onToggle}
+                    />
+                </HStack>
             </Flex>
-        </Container >
+
+            {/* Mobile / Tablet Collapsible Menu */}
+            <Collapse in={isOpen} animateOpacity>
+                <VStack
+                    display={{ base: 'flex', lg: 'none' }}
+                    pb={3}
+                    pt={1}
+                    align="stretch"
+                    fontFamily="monospace"
+                >
+                    <SimpleGrid columns={{ base: 2, sm: 3 }} spacing={2}>
+                        {NAV_LINKS.map((item) => (
+                            <Link key={item.to} to={item.to} onClick={onClose}>
+                                <Button w="100%" size="sm" borderRadius={0}>
+                                    {item.label}
+                                </Button>
+                            </Link>
+                        ))}
+                    </SimpleGrid>
+                </VStack>
+            </Collapse>
+        </Container>
     )
 }
 

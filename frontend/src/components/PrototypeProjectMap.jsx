@@ -166,7 +166,7 @@ const PrototypeProjectMap = ({
     const activeMarkerId = selectedHouseId || markers[0]?.id;
 
     return (
-        <Box w="100%" h="calc(100vh - 120px)" minH="500px" position="relative" bg="black" fontFamily="monospace">
+        <Box w="100%" h="100%" minH="inherit" position="relative" bg="black" fontFamily="monospace">
             {isLoaded ? (
                 <GoogleMap
                     mapContainerStyle={{ width: '100%', height: '100%' }}
@@ -216,8 +216,9 @@ const PrototypeProjectMap = ({
                                             bg="black"
                                             border="2px solid"
                                             borderColor="yellow"
-                                            p={3}
-                                            minW="230px"
+                                            p={{ base: 2, md: 3 }}
+                                            minW={{ base: '195px', sm: '230px' }}
+                                            maxW="calc(100vw - 32px)"
                                             fontFamily="monospace"
                                             boxShadow="dark-lg"
                                         >
@@ -292,8 +293,9 @@ const PrototypeProjectMap = ({
             {/* Top-left Clerk User, DB Status & Go To House HUD */}
             <VStack
                 position="absolute"
-                top={3}
-                left={4}
+                top={{ base: 2, md: 3 }}
+                left={{ base: 2, md: 4 }}
+                maxW={{ base: 'calc(100% - 125px)', sm: 'none' }}
                 align="flex-start"
                 spacing={1}
                 zIndex={10}
@@ -301,8 +303,8 @@ const PrototypeProjectMap = ({
                 bg="blackAlpha.800"
                 border="1px solid"
                 borderColor="yellow"
-                px={3}
-                py={2}
+                px={{ base: 2, md: 3 }}
+                py={{ base: 1.5, md: 2 }}
             >
                 {clerkLabel && (
                     <Text fontSize="xs" letterSpacing="wider" color="yellow">
@@ -344,8 +346,8 @@ const PrototypeProjectMap = ({
             {/* Top-right Language Switcher */}
             <HStack
                 position="absolute"
-                top={3}
-                right={4}
+                top={{ base: 2, md: 3 }}
+                right={{ base: 2, md: 4 }}
                 spacing={0}
                 zIndex={10}
                 bg="blackAlpha.800"
@@ -378,14 +380,16 @@ const PrototypeProjectMap = ({
             {!location && !isMasterUser && (
                 <HStack
                     position="absolute"
-                    bottom={4}
-                    left={4}
+                    bottom={{ base: 14, md: 16 }}
+                    left={{ base: 2, md: 4 }}
+                    right={{ base: 2, md: 'auto' }}
+                    maxW={{ base: 'calc(100vw - 16px)', md: '460px' }}
                     spacing={2}
                     zIndex={10}
                     bg="blackAlpha.800"
                     border="1px solid"
                     borderColor="yellow"
-                    p={2.5}
+                    p={{ base: 2, md: 2.5 }}
                     flexWrap="wrap"
                 >
                     <Text fontSize="11px" color="yellow" letterSpacing="wider">

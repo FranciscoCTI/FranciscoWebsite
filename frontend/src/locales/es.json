@@ -94,5 +94,19 @@
     "byLevel": "AREA POR NIVEL",
     "byConstruction": "AREA POR TIPO DE CONSTRUCCIÓN",
     "noData": "SIN DATOS DE AREA"
+  },
+  "feedback": {
+    "button": "COMENTARIOS",
+    "title": "ENVIAR COMENTARIOS",
+    "name": "NOMBRE",
+    "namePlaceholder": "Tu nombre",
+    "email": "CORREO",
+    "emailPlaceholder": "tu@correo.com",
+    "message": "MENSAJE",
+    "messagePlaceholder": "Escribe tu comentario...",
+    "send": "ENVIAR",
+    "sending": "ENVIANDO...",
+    "sent": "¡Comentario enviado! Gracias.",
+    "required": "Por favor completa todos los campos."
   }
 }
