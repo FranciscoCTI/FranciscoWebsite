@@ -22,7 +22,13 @@
     "solidsArea": "SÓLIDOS: {{count}} | ÁREA: {{area}} m²",
     "owner": "PROPRIETÁRIO: {{name}}",
     "lat": "LAT: {{val}}",
-    "lng": "LNG: {{val}}"
+    "lng": "LNG: {{val}}",
+    "viewerOnly": "Somente visualização",
+    "yourProject": "SUA CASA",
+    "addProject": "+ ADICIONAR PROJETO",
+    "cancelAdd": "CANCELAR",
+    "clickToPlaceNew": "CLIQUE NO MAPA PARA POSICIONAR O NOVO PROJETO",
+    "removeProject": "- EXCLUIR PROJETO"
   },
   "nav": {
     "backToMap": "← VOLTAR AO MAPA"

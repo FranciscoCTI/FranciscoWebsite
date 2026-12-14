@@ -86,16 +86,18 @@ const PrototypePage = () => {
         detectGeoLanguage();
     }, []);
     const activeUserId = user?.id || 'default-user';
+    const isSignedIn = Boolean(isLoaded && user?.id);
     const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase() || '';
-    const isMasterUser = isLoaded && userEmail === 'franciscofcch@gmail.com';
+    const isAdmin = isLoaded && userEmail === 'franciscofcch@gmail.com';
     const clerkUserName = isLoaded && user
         ? (user.fullName || user.firstName || user.username || user.primaryEmailAddress?.emailAddress || null)
         : null;
-    const { houses, currentHouse, setCurrentHouse, fetchHouses, saveHouse, loading, saving } = useHouseStore();
+    const { houses, currentHouse, setCurrentHouse, fetchHouses, createHouse, saveHouse, removeHouse, loading, saving } = useHouseStore();
     const hasLoadedFromDbRef = useRef(false);
     const isHydratingRef = useRef(false);
     const [saveStatus, setSaveStatus] = useState('IDLE');
     const [viewMode, setViewMode] = useState('map');
+    const mapCameraRef = useRef(null);
     const [houseName, setHouseName] = useState('My House');
     const [projectLocation, setProjectLocation] = useState(null);
     const [levels, setLevels] = useState(DEFAULT_LEVELS);
@@ -149,29 +151,33 @@ const PrototypePage = () => {
         }
     }, [setCurrentHouse]);
 
-    // Load saved house configuration(s) from MongoDB (master user sees all projects)
+    const isOwnProject = !currentHouse || currentHouse.userId === activeUserId;
+
+
+    const isReadOnly = !isOwnProject;
+
+    // Load all saved house projects from MongoDB so everyone can view them
     useEffect(() => {
         if (!isLoaded) return;
         let active = true;
         hasLoadedFromDbRef.current = false;
 
         const loadHouse = async () => {
-            const res = await fetchHouses(isMasterUser ? undefined : activeUserId);
+            const res = await fetchHouses();
             if (!active) return;
             const list = res?.datum || [];
-            const doc = isMasterUser
-                ? (list.find((h) => h.userId === activeUserId) || list[0] || null)
-                : (list[0] || null);
+            const ownDoc = list.find((h) => h.userId === activeUserId) || null;
+            const doc = ownDoc || list[0] || null;
             hydrateFromDoc(doc);
             hasLoadedFromDbRef.current = true;
         };
         loadHouse();
         return () => { active = false; };
-    }, [isLoaded, activeUserId, isMasterUser, fetchHouses, hydrateFromDoc]);
+    }, [isLoaded, isSignedIn, activeUserId, fetchHouses, hydrateFromDoc]);
 
-    // Auto-save full house configuration (levels, solids, site, location) to MongoDB
+    // Auto-save only when editing the signed-in user's own project
     useEffect(() => {
-        if (!isLoaded || !hasLoadedFromDbRef.current) return;
+        if (!isLoaded || !hasLoadedFromDbRef.current || isReadOnly) return;
         if (isHydratingRef.current) {
             isHydratingRef.current = false;
             return;
@@ -181,10 +187,9 @@ const PrototypePage = () => {
             const locationPayload = projectLocation
                 ? { location: { type: 'Point', coordinates: [projectLocation.lng, projectLocation.lat] } }
                 : {};
-            const targetUserId = currentHouse?.userId || activeUserId;
             const res = await saveHouse({
-                userId: targetUserId,
-                userName: currentHouse && currentHouse.userId !== activeUserId ? (currentHouse.userName || '') : (clerkUserName || ''),
+                userId: activeUserId,
+                userName: clerkUserName || '',
                 name: houseName.trim() || 'My House',
                 levels,
                 volumes,
@@ -194,17 +199,16 @@ const PrototypePage = () => {
             setSaveStatus(res?.success ? 'SYNCED' : 'ERROR');
         }, 800);
         return () => clearTimeout(timer);
-    }, [isLoaded, activeUserId, currentHouse?.userId, houseName, levels, volumes, site, projectLocation, saveHouse]);
+    }, [isLoaded, isReadOnly, activeUserId, clerkUserName, houseName, levels, volumes, site, projectLocation, saveHouse]);
 
     const handleManualSave = async () => {
-        if (!isLoaded) return;
+        if (!isLoaded || isReadOnly) return;
         const locationPayload = projectLocation
             ? { location: { type: 'Point', coordinates: [projectLocation.lng, projectLocation.lat] } }
             : {};
-        const targetUserId = currentHouse?.userId || activeUserId;
         const res = await saveHouse({
-            userId: targetUserId,
-            userName: currentHouse && currentHouse.userId !== activeUserId ? (currentHouse.userName || '') : (clerkUserName || ''),
+            userId: activeUserId,
+            userName: clerkUserName || '',
             name: houseName.trim() || 'My House',
             levels,
             volumes,
@@ -220,11 +224,51 @@ const PrototypePage = () => {
     };
 
     const handleMapLocationChange = (loc, targetHouse) => {
-        if (targetHouse && targetHouse._id !== currentHouse?._id) {
+        if (!targetHouse) {
+
+            hydrateFromDoc(null);
+            isHydratingRef.current = false;
+            setProjectLocation(loc);
+            return;
+        }
+        if (targetHouse.userId !== activeUserId) return;
+        if (targetHouse._id !== currentHouse?._id) {
             hydrateFromDoc(targetHouse);
             isHydratingRef.current = false;
         }
         setProjectLocation(loc);
+    };
+
+    const handleCreateAdminProject = async (loc) => {
+        if (!isAdmin || !loc) return;
+        const nextIndex = houses.filter((h) => h.userId === activeUserId).length + 1;
+        const res = await createHouse({
+            userId: activeUserId,
+            userName: clerkUserName || '',
+            name: `Project ${nextIndex}`,
+            levels: DEFAULT_LEVELS,
+            volumes: DEFAULT_VOLUMES,
+            site: DEFAULT_SITE,
+            location: { type: 'Point', coordinates: [loc.lng, loc.lat] }
+        });
+        if (res?.success && res.data) {
+            hydrateFromDoc(res.data);
+        } else {
+            setSaveStatus('ERROR');
+        }
+    };
+
+    const canRemoveCurrentProject = Boolean(currentHouse?._id && (isAdmin || isOwnProject));
+
+    const handleRemoveCurrentProject = async () => {
+        if (!canRemoveCurrentProject || !currentHouse?._id) return;
+        const res = await removeHouse(currentHouse._id);
+        if (res?.success) {
+            const nextDoc = useHouseStore.getState().currentHouse || null;
+            hydrateFromDoc(nextDoc);
+        } else {
+            setSaveStatus('ERROR');
+        }
     };
 
     // Toggle Move Mode with the Space bar
@@ -234,13 +278,14 @@ const PrototypePage = () => {
             const tag = e.target?.tagName;
             if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return;
 
+            if (isReadOnly) return;
             e.preventDefault();
             setMoveMode((prev) => !prev);
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, []);
+    }, [isReadOnly]);
 
     const selectedLevel = levels.find((l) => l.id === selectedLevelId) || levels[0];
     const levelVolumes = volumes.filter((v) => v.levelId === selectedLevelId);
@@ -456,6 +501,7 @@ const PrototypePage = () => {
 
     // Remove the currently selected volume (on current level)
     const handleRemoveSelected = () => {
+        if (isReadOnly) return;
         if (!selectedId || !selectedOnCurrentLevel) return;
 
         setVolumes((prev) => {
@@ -603,7 +649,12 @@ const PrototypePage = () => {
                     houses={houses}
                     selectedHouseId={currentHouse?._id || null}
                     activeUserId={activeUserId}
-                    isMasterUser={isMasterUser}
+                    canCreateOwnProject={isLoaded}
+                    isAdmin={isAdmin}
+                    canRemoveCurrentProject={canRemoveCurrentProject}
+                    savedCameraRef={mapCameraRef}
+                    onCreateAdminProject={handleCreateAdminProject}
+                    onRemoveCurrentProject={handleRemoveCurrentProject}
                     clerkUserName={clerkUserName}
                     clerkLabel={clerkLabel}
                     saveStatus={saveStatus}
@@ -660,6 +711,24 @@ const PrototypePage = () => {
                         {clerkLabel}
                     </Text>
                 )}
+                {isReadOnly && (
+                    <Box
+                        position="absolute"
+                        top={{ base: 2, md: 3 }}
+                        right={{ base: 2.5, md: 4 }}
+                        zIndex={15}
+                        bg="blackAlpha.800"
+                        border="1px solid"
+                        borderColor="orange.300"
+                        px={2.5}
+                        py={1}
+                        pointerEvents="none"
+                    >
+                        <Text fontSize="xs" fontWeight="bold" color="orange.300" letterSpacing="wider">
+                            {t('map.viewerOnly')}
+                        </Text>
+                    </Box>
+                )}
                 <SimpleCubeViewer
                     volumes={volumes}
                     levels={levels}
@@ -667,6 +736,7 @@ const PrototypePage = () => {
                     selectedId={selectedId}
                     activeLevelElevation={selectedLevel.elevation}
                     moveMode={moveMode}
+                    readOnly={isReadOnly}
                     onSelectVolume={handleSelectFromViewer}
                     onStatsUpdate={handleStatsUpdate}
                     onSiteUpdate={handleSiteUpdate}
@@ -704,11 +774,11 @@ const PrototypePage = () => {
                     fontWeight="bold"
                     fontSize="sm"
                     letterSpacing="widest"
-                    bg="black"
-                    color="yellow"
+                    bg="cyan.400"
+                    color="black"
                     border="1px solid"
-                    borderColor="yellow"
-                    _hover={{ bg: 'yellow', color: 'black' }}
+                    borderColor="cyan.400"
+                    _hover={{ bg: 'cyan.300', color: 'black' }}
                     onClick={() => setViewMode('map')}
                 >
                     {t('nav.backToMap')}
@@ -761,6 +831,7 @@ const PrototypePage = () => {
                             borderColor="yellow"
                             _hover={{ bg: 'yellow', color: 'black' }}
                             isLoading={saving}
+                            isDisabled={isReadOnly}
                             onClick={handleManualSave}
                         >
                             {t('db.save')}
@@ -817,7 +888,8 @@ const PrototypePage = () => {
                             <Input
                                 size="sm"
                                 value={houseName}
-                                onChange={(e) => setHouseName(e.target.value)}
+                                isReadOnly={isReadOnly}
+                                onChange={(e) => !isReadOnly && setHouseName(e.target.value)}
                                 placeholder="My House"
                                 bg="black"
                                 color="green.400"
@@ -919,7 +991,7 @@ const PrototypePage = () => {
                                 color="yellow"
                                 border="1px solid"
                                 borderColor="yellow"
-                                isDisabled={!canAddLevel}
+                                isDisabled={isReadOnly || !canAddLevel}
                                 _hover={{
                                     bg: 'yellow',
                                     color: 'black'
@@ -991,7 +1063,8 @@ const PrototypePage = () => {
                                         bg: 'yellow',
                                         color: 'black'
                                     }}
-                                    onClick={handleAddVolume}
+                                    isDisabled={isReadOnly}
+                                onClick={handleAddVolume}
                                 >
                                     + ADD
                                 </Button>
@@ -1007,7 +1080,7 @@ const PrototypePage = () => {
                                     color="red.400"
                                     border="1px solid"
                                     borderColor="red.400"
-                                    isDisabled={!selectedOnCurrentLevel}
+                                    isDisabled={isReadOnly || !selectedOnCurrentLevel}
                                     _hover={{
                                         bg: 'red.500',
                                         color: 'black'
@@ -1034,7 +1107,8 @@ const PrototypePage = () => {
                                 _hover={{
                                     bg: moveMode ? 'green.300' : 'gray.900'
                                 }}
-                                onClick={() => setMoveMode((prev) => !prev)}
+                                isDisabled={isReadOnly}
+                                onClick={() => !isReadOnly && setMoveMode((prev) => !prev)}
                             >
                                 {moveMode ? 'MOVE MODE: ON [SPACE]' : 'MOVE MODE: OFF [SPACE]'}
                             </Button>
@@ -1102,7 +1176,7 @@ const PrototypePage = () => {
                                 size="sm"
                                 value={selectedVolume ? normalizeConstructionType(selectedVolume.materialType) : ''}
                                 onChange={(e) => handleMaterialChange(e.target.value)}
-                                isDisabled={!selectedVolume}
+                                isDisabled={isReadOnly || !selectedVolume}
                                 bg="black"
                                 color="green.400"
                                 borderColor="yellow"
@@ -1150,7 +1224,7 @@ const PrototypePage = () => {
                                 size="sm"
                                 value={selectedVolume ? (selectedVolume.use || 'living') : ''}
                                 onChange={(e) => handleUseChange(e.target.value)}
-                                isDisabled={!selectedVolume}
+                                isDisabled={isReadOnly || !selectedVolume}
                                 bg="black"
                                 color="green.400"
                                 borderColor="yellow"
@@ -1344,7 +1418,8 @@ const PrototypePage = () => {
                                             border="1px solid"
                                             borderColor="yellow"
                                             _hover={{ bg: isActive ? 'yellow' : 'gray.900' }}
-                                            onClick={() => setSite((prev) => ({ ...prev, frontSide: opt.key }))}
+                                            isDisabled={isReadOnly}
+                                            onClick={() => !isReadOnly && setSite((prev) => ({ ...prev, frontSide: opt.key }))}
                                         >
                                             {opt.label}
                                         </Button>

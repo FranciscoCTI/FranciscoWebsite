@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { SUPPORTED_LANGUAGES, setPrototypeLanguage } from '../i18n';
 import { PrototypeCadMapStyle } from './MapStyles.js';
 
-const createHouseMarkerIcon = (isActive) => {
-    const stroke = isActive ? '#4ade80' : '#060807';
-    const doorFill = '#060807';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><polygon points="20,4 36,18 32,18 32,35 8,35 8,18 4,18" fill="#facc15" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="miter"/><rect x="16" y="22" width="8" height="13" fill="${doorFill}"/></svg>`;
+const createHouseMarkerIcon = (isOwn, isActive) => {
+    const fill = isOwn ? '#3b82f6' : '#facc15';
+    const stroke = isActive ? '#ffffff' : '#060807';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><polygon points="20,4 36,18 32,18 32,35 8,35 8,18 4,18" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="miter"/><rect x="16" y="22" width="8" height="13" fill="#060807"/></svg>`;
     return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 };
 
@@ -25,7 +25,10 @@ const PrototypeProjectMap = ({
     houses = [],
     selectedHouseId = null,
     activeUserId = null,
-    isMasterUser = false,
+    canCreateOwnProject = false,
+    isAdmin = false,
+    canRemoveCurrentProject = false,
+    savedCameraRef = null,
     clerkUserName = null,
     clerkLabel = null,
     saveStatus = 'IDLE',
@@ -33,6 +36,8 @@ const PrototypeProjectMap = ({
     saving = false,
     onSelectHouse,
     onLocationChange,
+    onCreateAdminProject,
+    onRemoveCurrentProject,
     onOpenBuilder
 }) => {
     const { t, i18n } = useTranslation();
@@ -40,56 +45,90 @@ const PrototypeProjectMap = ({
     const { isLoaded } = useJsApiLoader({
         id: 'google-map-script',
         googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY
-
     });
 
     const [map, setMap] = useState(null);
     const [showInfo, setShowInfo] = useState(true);
+    const [isAddingProject, setIsAddingProject] = useState(false);
     const hasInitialFitRef = useRef(false);
 
-    // Build list of renderable markers: all projects for master user, or single active project
+    // Render all saved projects with a valid location; distinguish the signed-in user's own project
     const markers = useMemo(() => {
-        if (isMasterUser && houses.length > 0) {
-            return houses
-                .filter((h) => Array.isArray(h.location?.coordinates) && h.location.coordinates.length === 2)
-                .map((h) => {
-                    const isSelected = h._id === selectedHouseId;
-                    const vols = isSelected ? volumesCount : (Array.isArray(h.volumes) ? h.volumes.length : 0);
-                    const area = isSelected
-                        ? totalFootprint
-                        : (Array.isArray(h.volumes)
-                            ? h.volumes.reduce((sum, v) => sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0)), 0)
-                            : 0);
-                    return {
-                        id: h._id,
-                        house: h,
-                        name: isSelected ? houseName : (h.name || 'MY HOUSE'),
-                        position: isSelected && location
-                            ? location
-                            : { lat: h.location.coordinates[1], lng: h.location.coordinates[0] },
-                        volumesCount: vols,
-                        totalFootprint: area,
-                        ownerId: h.userId,
-                        ownerName: h.userName || (h.userId === activeUserId && clerkUserName ? clerkUserName : h.userId)
-                    };
-                });
-        }
-        if (location) {
-            return [{
-                id: selectedHouseId || 'active-house',
+        const list = Array.isArray(houses) ? houses : [];
+        const rendered = list
+            .filter((h) => Array.isArray(h.location?.coordinates) && h.location.coordinates.length === 2)
+            .map((h) => {
+                const isSelected = h._id === selectedHouseId;
+                const isOwn = Boolean(activeUserId && h.userId === activeUserId);
+                const vols = isSelected ? volumesCount : (Array.isArray(h.volumes) ? h.volumes.length : 0);
+                const area = isSelected
+                    ? totalFootprint
+                    : (Array.isArray(h.volumes)
+                        ? h.volumes.reduce((sum, v) => sum + (v.baseArea ?? (v.width || 0) * (v.depth || 0)), 0)
+                        : 0);
+                return {
+                    id: h._id,
+                    house: h,
+                    isOwn,
+                    name: isSelected ? houseName : (h.name || 'MY HOUSE'),
+                    position: isSelected && location
+                        ? location
+                        : { lat: h.location.coordinates[1], lng: h.location.coordinates[0] },
+                    volumesCount: vols,
+                    totalFootprint: area,
+                    ownerId: h.userId,
+                    ownerName: h.userName || (isOwn && clerkUserName ? clerkUserName : h.userId)
+                };
+            });
+
+        // If user just placed a new unsaved pin before it exists in houses list
+        if (location && !selectedHouseId && !rendered.some((m) => m.isOwn)) {
+            rendered.push({
+                id: 'new-own-house',
                 house: null,
+                isOwn: true,
                 name: houseName,
                 position: location,
                 volumesCount,
                 totalFootprint,
-                ownerId: null,
-                ownerName: clerkUserName || null
-            }];
+                ownerId: activeUserId,
+                ownerName: clerkUserName || activeUserId
+            });
         }
-        return [];
-    }, [isMasterUser, houses, selectedHouseId, houseName, location, volumesCount, totalFootprint]);
+        return rendered;
+    }, [houses, selectedHouseId, activeUserId, clerkUserName, houseName, location, volumesCount, totalFootprint]);
 
-    const mapCenter = useMemo(() => location || markers[0]?.position || DEFAULT_CENTER, [location, markers]);
+    const ownHouse = useMemo(() => {
+        if (!activeUserId) return null;
+        return houses.find((h) => h.userId === activeUserId) || null;
+    }, [houses, activeUserId]);
+
+    const ownLocation = useMemo(() => {
+        if (ownHouse && ownHouse._id === selectedHouseId && location) return location;
+        if (Array.isArray(ownHouse?.location?.coordinates) && ownHouse.location.coordinates.length === 2) {
+            return { lat: ownHouse.location.coordinates[1], lng: ownHouse.location.coordinates[0] };
+        }
+        if (!ownHouse && location && canCreateOwnProject) return location;
+        return null;
+    }, [ownHouse, selectedHouseId, location, canCreateOwnProject]);
+
+    const initialCenterRef = useRef(
+        savedCameraRef?.current?.center || ownLocation || location || markers[0]?.position || DEFAULT_CENTER
+    );
+    const initialZoomRef = useRef(
+        savedCameraRef?.current?.zoom ?? (ownLocation ? 16 : 13)
+    );
+
+    const saveCurrentCamera = useCallback((mapInstance) => {
+        if (!mapInstance || !savedCameraRef) return;
+        const c = mapInstance.getCenter();
+        if (c) {
+            savedCameraRef.current = {
+                center: { lat: c.lat(), lng: c.lng() },
+                zoom: mapInstance.getZoom()
+            };
+        }
+    }, [savedCameraRef]);
 
     const onLoad = useCallback((mapInstance) => {
         setMap(mapInstance);
@@ -100,27 +139,53 @@ const PrototypeProjectMap = ({
         hasInitialFitRef.current = false;
     }, []);
 
-    // Center precisely on project (or fit all projects for master user on initial load)
+    // Restore last camera if returning from 3D builder; otherwise center on initial load only
     useEffect(() => {
         if (!map || hasInitialFitRef.current) return;
-        if (isMasterUser && markers.length > 1 && window.google?.maps?.LatLngBounds) {
+        if (savedCameraRef?.current) {
+            map.setCenter(savedCameraRef.current.center);
+            if (typeof savedCameraRef.current.zoom === 'number') {
+                map.setZoom(savedCameraRef.current.zoom);
+            }
+            hasInitialFitRef.current = true;
+            return;
+        }
+        if (ownLocation) {
+            map.panTo(ownLocation);
+            if ((map.getZoom() || 0) < 15) {
+                map.setZoom(16);
+            }
+            hasInitialFitRef.current = true;
+            return;
+        }
+        if (markers.length > 1 && window.google?.maps?.LatLngBounds) {
             const bounds = new window.google.maps.LatLngBounds();
             markers.forEach((m) => bounds.extend(m.position));
             map.fitBounds(bounds, 60);
             hasInitialFitRef.current = true;
             return;
         }
-        if (location) {
-            map.panTo(location);
-            if ((map.getZoom() || 0) < 15) {
-                map.setZoom(16);
-            }
+        if (markers.length === 1) {
+            map.panTo(markers[0].position);
+            map.setZoom(16);
             hasInitialFitRef.current = true;
         }
-    }, [map, isMasterUser, markers, location]);
+    }, [map, savedCameraRef, ownLocation, markers]);
 
     const handleMapClick = (e) => {
-        if (location || !e?.latLng) return;
+        if (!e?.latLng) return;
+        if (isAdmin && isAddingProject) {
+            hasInitialFitRef.current = true;
+            onCreateAdminProject?.({
+                lat: e.latLng.lat(),
+                lng: e.latLng.lng()
+            });
+            setIsAddingProject(false);
+            setShowInfo(true);
+            return;
+        }
+        if (ownLocation || !canCreateOwnProject) return;
+        hasInitialFitRef.current = true;
         const nextLoc = {
             lat: e.latLng.lat(),
             lng: e.latLng.lng()
@@ -130,7 +195,7 @@ const PrototypeProjectMap = ({
     };
 
     const handleMarkerDragEnd = (e, markerItem) => {
-        if (!e?.latLng) return;
+        if (!markerItem.isOwn || !e?.latLng) return;
         const nextLoc = {
             lat: e.latLng.lat(),
             lng: e.latLng.lng()
@@ -138,20 +203,6 @@ const PrototypeProjectMap = ({
         onLocationChange?.(nextLoc, markerItem.house);
         setShowInfo(true);
     };
-
-    const ownHouse = useMemo(() => {
-        if (!isMasterUser || !activeUserId) return null;
-        return houses.find((h) => h.userId === activeUserId) || null;
-    }, [isMasterUser, houses, activeUserId]);
-
-    const ownLocation = useMemo(() => {
-        if (!isMasterUser) return location;
-        if (ownHouse && ownHouse._id === selectedHouseId && location) return location;
-        if (Array.isArray(ownHouse?.location?.coordinates) && ownHouse.location.coordinates.length === 2) {
-            return { lat: ownHouse.location.coordinates[1], lng: ownHouse.location.coordinates[0] };
-        }
-        return null;
-    }, [isMasterUser, ownHouse, selectedHouseId, location]);
 
     const handleCenterOnProject = () => {
         if (!map || !ownLocation) return;
@@ -163,17 +214,18 @@ const PrototypeProjectMap = ({
         setShowInfo(true);
     };
 
-    const activeMarkerId = selectedHouseId || markers[0]?.id;
+    const activeMarkerId = selectedHouseId || markers.find((m) => m.isOwn)?.id || markers[0]?.id;
 
     return (
         <Box w="100%" h="100%" minH="inherit" position="relative" bg="black" fontFamily="monospace">
             {isLoaded ? (
                 <GoogleMap
                     mapContainerStyle={{ width: '100%', height: '100%' }}
-                    center={mapCenter}
-                    zoom={location ? 16 : 13}
+                    center={initialCenterRef.current}
+                    zoom={initialZoomRef.current}
                     onLoad={onLoad}
                     onUnmount={onUnmount}
+                    onIdle={() => saveCurrentCamera(map)}
                     onClick={handleMapClick}
                     options={{
                         disableDoubleClickZoom: true,
@@ -191,9 +243,10 @@ const PrototypeProjectMap = ({
                             <MarkerF
                                 key={m.id}
                                 position={m.position}
-                                draggable={true}
+                                draggable={m.isOwn}
+                                zIndex={m.isOwn ? 200 : isActive ? 100 : 1}
                                 icon={{
-                                    url: createHouseMarkerIcon(isActive),
+                                    url: createHouseMarkerIcon(m.isOwn, isActive),
                                     scaledSize: { width: isActive ? 42 : 34, height: isActive ? 42 : 34 }
                                 }}
                                 onClick={() => {
@@ -215,18 +268,18 @@ const PrototypeProjectMap = ({
                                             transform="translate(-50%, -125%)"
                                             bg="black"
                                             border="2px solid"
-                                            borderColor="yellow"
+                                            borderColor={m.isOwn ? 'blue.400' : 'yellow'}
                                             p={{ base: 2, md: 3 }}
                                             minW={{ base: '195px', sm: '230px' }}
                                             maxW="calc(100vw - 32px)"
                                             fontFamily="monospace"
                                             boxShadow="dark-lg"
                                         >
-                                            <HStack justify="space-between" mb={1.5} spacing={2}>
+                                            <HStack justify="space-between" mb={1} spacing={2}>
                                                 <Text
                                                     fontSize="xs"
                                                     fontWeight="bold"
-                                                    color="yellow"
+                                                    color={m.isOwn ? 'blue.300' : 'yellow'}
                                                     letterSpacing="widest"
                                                     isTruncated
                                                 >
@@ -242,7 +295,13 @@ const PrototypeProjectMap = ({
                                                     [X]
                                                 </Text>
                                             </HStack>
+
                                             <VStack align="stretch" spacing={1} mb={2.5} fontSize="11px">
+                                                {m.ownerName && (
+                                                    <Text fontSize="10px" color={m.isOwn ? 'blue.300' : 'whiteAlpha.700'} isTruncated>
+                                                        {t('map.owner', { name: m.ownerName })}
+                                                    </Text>
+                                                )}
                                                 <Text color="green.400">
                                                     {t('map.lat', { val: m.position.lat.toFixed(6) })}
                                                 </Text>
@@ -252,11 +311,6 @@ const PrototypeProjectMap = ({
                                                 <Text color="whiteAlpha.800">
                                                     {t('map.solidsArea', { count: m.volumesCount, area: m.totalFootprint.toFixed(2) })}
                                                 </Text>
-                                                {isMasterUser && m.ownerName && (
-                                                    <Text fontSize="10px" color="whiteAlpha.600" isTruncated>
-                                                        {t('map.owner', { name: m.ownerName })}
-                                                    </Text>
-                                                )}
                                             </VStack>
                                             <Button
                                                 w="100%"
@@ -265,10 +319,11 @@ const PrototypeProjectMap = ({
                                                 fontFamily="monospace"
                                                 fontWeight="bold"
                                                 letterSpacing="wider"
-                                                bg="yellow"
+                                                bg={m.isOwn ? 'blue.400' : 'yellow'}
                                                 color="black"
-                                                _hover={{ bg: 'green.400', color: 'black' }}
+                                                _hover={{ bg: m.isOwn ? 'blue.300' : 'green.300', color: 'black' }}
                                                 onClick={() => {
+                                                    saveCurrentCamera(map);
                                                     if (m.house) onSelectHouse?.(m.house);
                                                     onOpenBuilder?.();
                                                 }}
@@ -311,11 +366,6 @@ const PrototypeProjectMap = ({
                         {clerkLabel}
                     </Text>
                 )}
-                {isMasterUser && (
-                    <Text fontSize="10px" letterSpacing="wider" color="green.400" fontWeight="bold">
-                        {t('map.masterView', { count: houses.length })}
-                    </Text>
-                )}
                 <Text
                     fontSize="10px"
                     letterSpacing="wider"
@@ -332,13 +382,51 @@ const PrototypeProjectMap = ({
                         fontFamily="monospace"
                         fontWeight="bold"
                         bg="black"
-                        color="yellow"
+                        color="blue.300"
                         border="1px solid"
-                        borderColor="yellow"
-                        _hover={{ bg: 'yellow', color: 'black' }}
+                        borderColor="blue.400"
+                        _hover={{ bg: 'blue.400', color: 'black' }}
                         onClick={handleCenterOnProject}
                     >
                         {t('map.goToHouse')}
+                    </Button>
+                )}
+                {isAdmin && (
+                    <Button
+                        size="xs"
+                        mt={1}
+                        w="100%"
+                        borderRadius="none"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        letterSpacing="wider"
+                        bg={isAddingProject ? 'green.400' : 'yellow'}
+                        color="black"
+                        border="1px solid"
+                        borderColor={isAddingProject ? 'green.400' : 'yellow'}
+                        _hover={{ bg: isAddingProject ? 'green.300' : 'yellow.300', color: 'black' }}
+                        onClick={() => setIsAddingProject((prev) => !prev)}
+                    >
+                        {isAddingProject ? t("map.cancelAdd") : t("map.addProject")}
+                    </Button>
+                )}
+                {canRemoveCurrentProject && (
+                    <Button
+                        size="xs"
+                        mt={1}
+                        w="100%"
+                        borderRadius="none"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        letterSpacing="wider"
+                        bg="black"
+                        color="red.400"
+                        border="1px solid"
+                        borderColor="red.400"
+                        _hover={{ bg: 'red.500', color: 'black' }}
+                        onClick={onRemoveCurrentProject}
+                    >
+                        {t('map.removeProject')}
                     </Button>
                 )}
             </VStack>
@@ -376,8 +464,8 @@ const PrototypeProjectMap = ({
                 })}
             </HStack>
 
-            {/* Bottom-left prompt only when no project location is set yet */}
-            {!location && !isMasterUser && (
+            {/* Bottom-left prompt when placing a new project */}
+            {((isAdmin && isAddingProject) || (!ownLocation && canCreateOwnProject)) && (
                 <HStack
                     position="absolute"
                     bottom={{ base: 14, md: 16 }}
@@ -393,7 +481,7 @@ const PrototypeProjectMap = ({
                     flexWrap="wrap"
                 >
                     <Text fontSize="11px" color="yellow" letterSpacing="wider">
-                        {t('map.clickToSet')}
+                        {isAdmin && isAddingProject ? t('map.clickToPlaceNew') : t('map.clickToSet')}
                     </Text>
                 </HStack>
             )}
