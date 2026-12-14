@@ -23,6 +23,7 @@ if (!i18n.isInitialized) {
                 pt: { translation: pt }
             },
             supportedLngs: ['en', 'es', 'pt'],
+            load: 'languageOnly',
             fallbackLng: 'en',
             detection: {
                 order: ['localStorage', 'navigator'],

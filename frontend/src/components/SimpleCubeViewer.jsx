@@ -372,6 +372,7 @@ const SimpleCubeViewer = ({
     selectedId = null,
     activeLevelElevation = 0,
     moveMode = false,
+    readOnly = false,
     onSelectVolume,
     onStatsUpdate,
     onSiteUpdate
@@ -403,6 +404,8 @@ const SimpleCubeViewer = ({
     selectedIdRef.current = selectedId;
     const moveModeRef = useRef(moveMode);
     moveModeRef.current = moveMode;
+    const readOnlyRef = useRef(readOnly);
+    readOnlyRef.current = readOnly;
     const onSelectRef = useRef(onSelectVolume);
     onSelectRef.current = onSelectVolume;
     const onStatsRef = useRef(onStatsUpdate);
@@ -489,7 +492,7 @@ const SimpleCubeViewer = ({
         if (rendererRef.current?.domElement) {
             rendererRef.current.domElement.style.cursor = 'default';
         }
-    }, [moveMode]);
+    }, [moveMode, readOnly]);
 
     // ----------------------------------------------------------------
     // EFFECT 1: Scene Bootstrap (Mount / Unmount)
@@ -826,7 +829,18 @@ const SimpleCubeViewer = ({
                 }
 
                 // In Move Mode, grabbing a volume/site initiates lateral X/Z displacement
-                if (moveModeRef.current) {
+                if (readOnlyRef.current) {
+                if (!isInside) {
+                    canvas.style.cursor = 'default';
+                    return;
+                }
+                raycaster.setFromCamera(mouse, camera);
+                const hits = raycaster.intersectObjects(getPickableMeshes(), false);
+                canvas.style.cursor = hits.length > 0 ? 'pointer' : 'default';
+                return;
+            }
+
+            if (moveModeRef.current) {
                     const hitMesh = volumeHit.object;
                     if (hitMesh) {
                         movePlane.setFromNormalAndCoplanarPoint(
@@ -850,7 +864,7 @@ const SimpleCubeViewer = ({
                 emptyClickStart = { x: event.clientX, y: event.clientY };
             }
 
-            if (!moveModeRef.current) {
+            if (!moveModeRef.current && !readOnlyRef.current) {
                 // Face stretching interaction
                 faceController.handlePointerDown(mouse);
             }
@@ -858,6 +872,17 @@ const SimpleCubeViewer = ({
 
         const onPointerMove = (event) => {
             const isInside = getCanvasMouse(event, mouse);
+
+            if (readOnlyRef.current) {
+                if (!isInside) {
+                    canvas.style.cursor = 'default';
+                    return;
+                }
+                raycaster.setFromCamera(mouse, camera);
+                const hits = raycaster.intersectObjects(getPickableMeshes(), false);
+                canvas.style.cursor = hits.length > 0 ? 'pointer' : 'default';
+                return;
+            }
 
             if (moveModeRef.current) {
                 if (moveDrag) {
