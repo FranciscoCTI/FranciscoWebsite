@@ -26,7 +26,7 @@ const PrototypeProjectMap = ({
     selectedHouseId = null,
     activeUserId = null,
     canCreateOwnProject = false,
-    isAdmin = false,
+    canAddProjects = false,
     canRemoveCurrentProject = false,
     savedCameraRef = null,
     clerkUserName = null,
@@ -174,7 +174,7 @@ const PrototypeProjectMap = ({
 
     const handleMapClick = (e) => {
         if (!e?.latLng) return;
-        if (isAdmin && isAddingProject) {
+        if (canAddProjects && isAddingProject) {
             hasInitialFitRef.current = true;
             onCreateAdminProject?.({
                 lat: e.latLng.lat(),
@@ -391,7 +391,7 @@ const PrototypeProjectMap = ({
                         {t('map.goToHouse')}
                     </Button>
                 )}
-                {isAdmin && (
+                {canAddProjects && (
                     <Button
                         size="xs"
                         mt={1}
@@ -465,7 +465,7 @@ const PrototypeProjectMap = ({
             </HStack>
 
             {/* Bottom-left prompt when placing a new project */}
-            {((isAdmin && isAddingProject) || (!ownLocation && canCreateOwnProject)) && (
+            {((canAddProjects && isAddingProject) || (!ownLocation && canCreateOwnProject)) && (
                 <HStack
                     position="absolute"
                     bottom={{ base: 14, md: 16 }}
@@ -481,7 +481,7 @@ const PrototypeProjectMap = ({
                     flexWrap="wrap"
                 >
                     <Text fontSize="11px" color="yellow" letterSpacing="wider">
-                        {isAdmin && isAddingProject ? t('map.clickToPlaceNew') : t('map.clickToSet')}
+                        {canAddProjects && isAddingProject ? t('map.clickToPlaceNew') : t('map.clickToSet')}
                     </Text>
                 </HStack>
             )}
