@@ -89,6 +89,7 @@ const PrototypePage = () => {
     const isSignedIn = Boolean(isLoaded && user?.id);
     const userEmail = user?.primaryEmailAddress?.emailAddress?.toLowerCase() || '';
     const isAdmin = isLoaded && userEmail === 'franciscofcch@gmail.com';
+    const canAddMultipleProjects = isAdmin || (isLoaded && !isSignedIn);
     const clerkUserName = isLoaded && user
         ? (user.fullName || user.firstName || user.username || user.primaryEmailAddress?.emailAddress || null)
         : null;
@@ -240,7 +241,7 @@ const PrototypePage = () => {
     };
 
     const handleCreateAdminProject = async (loc) => {
-        if (!isAdmin || !loc) return;
+        if (!canAddMultipleProjects || !loc) return;
         const nextIndex = houses.filter((h) => h.userId === activeUserId).length + 1;
         const res = await createHouse({
             userId: activeUserId,
@@ -650,7 +651,7 @@ const PrototypePage = () => {
                     selectedHouseId={currentHouse?._id || null}
                     activeUserId={activeUserId}
                     canCreateOwnProject={isLoaded}
-                    isAdmin={isAdmin}
+                    canAddProjects={canAddMultipleProjects}
                     canRemoveCurrentProject={canRemoveCurrentProject}
                     savedCameraRef={mapCameraRef}
                     onCreateAdminProject={handleCreateAdminProject}
